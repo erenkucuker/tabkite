@@ -6,8 +6,6 @@
 
 <p align="center">Measured against agent-browser on headless Chrome: one open tab, ten snapshot-and-click steps, eight agent tasks.<br><a href="#benchmarks">See every number and how it was measured.</a></p>
 
-<p align="center"><strong>Public beta</strong> · macOS 14+ on Apple Silicon · CLI and MCP server · Apache-2.0</p>
-
 <p align="center"><a href="#install">Install</a> · <a href="#connect-your-agent">Connect your agent</a> · <a href="#what-can-an-agent-do-with-it">Use cases</a> · <a href="#benchmarks">Benchmarks</a> · <a href="#limits">Limits</a></p>
 
 **Tabkite is an open-source, lightweight browser automation tool for AI agents.** It gives coding agents and other LLM agents a real WebKit browser on your Mac, controlled from the command line or over MCP. They can open pages, read them, click, type, take screenshots and check results.
