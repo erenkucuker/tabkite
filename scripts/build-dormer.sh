@@ -24,5 +24,10 @@ git apply "$scripts/dormer-idle.patch"
 CARGO_TARGET_DIR="$PWD/engine/target" make kernel
 mkdir -p build
 MACOSX_DEPLOYMENT_TARGET=14.0 "$BLOOD" build cli.main --release -o build/dormer
-install -m 644 LICENSE "$out/tabkite-dormer.LICENSE"
+{
+    cat LICENSE
+    printf '\n%s\n%s\n\n' 'Blood runtime (https://github.com/anomalyco/blood), under the same MIT terms as above:' \
+        'Copyright (c) 2026 Anomaly'
+    python3 "$scripts/licenses.py" engine/Cargo.toml scene-ffi
+} >"$out/tabkite-dormer.LICENSE"
 install -m 755 build/dormer "$out/tabkite-dormer"

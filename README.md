@@ -74,7 +74,37 @@ Each tab has its own baseline. If a reference is stale, take a new snapshot.
 
 ## Install
 
-You need an Apple Silicon Mac with macOS 14 or later, a logged-in desktop session, Apple's Command Line Tools, Git and stable [Rust](https://rustup.rs/). There are no prebuilt binaries yet.
+You need an Apple Silicon Mac with macOS 14 or later and a logged-in desktop session.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/erenkucuker/tabkite/main/scripts/install.sh | sh
+```
+
+The [installer](scripts/install.sh) downloads the latest [release](https://github.com/erenkucuker/tabkite/releases), verifies its checksum and puts `tabkite` and its WebKit helper in `~/.local/bin`. Run it again to update. Set `TABKITE_INSTALL_DIR` to install somewhere else.
+
+Try it:
+
+```sh
+tabkite open https://example.com
+tabkite read
+tabkite close
+```
+
+<details>
+<summary>Manual download</summary>
+
+The binaries are not notarized by Apple, so macOS blocks them if you download the archive with a web browser. After checking the `.sha256` file, clear the quarantine flag on the extracted folder and move both programs to the same directory on your `PATH`:
+
+```sh
+xattr -dr com.apple.quarantine tabkite-macos-arm64
+```
+
+</details>
+
+<details>
+<summary>Build from source</summary>
+
+You also need Apple's Command Line Tools, Git and stable [Rust](https://rustup.rs/).
 
 ```sh
 git clone https://github.com/erenkucuker/tabkite.git
@@ -87,13 +117,7 @@ tabkite --version
 
 The `build-dormer.sh` script builds `tabkite-dormer`, a pinned Dormer with a [patch that reduces idle CPU](scripts/dormer-idle.patch). It verifies its compiler download and leaves any Dormer you already have alone. If a compatible `dormer` is on your `PATH`, you can skip it.
 
-Try it:
-
-```sh
-tabkite open https://example.com
-tabkite read
-tabkite close
-```
+</details>
 
 ## Connect your agent
 
