@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 112 96" width="112" height="96" role="img" aria-labelledby="title">
+  <title id="title">Tabkite</title>
+  <rect x="4" y="7" width="104" height="82" rx="13" fill="#232327"/>
+  <path fill="#f3efe8" d="M11 32H17Q21 32 22 27L24 20Q25 16 30 16H55Q60 16 61 20L63 27Q64 32 68 32H101V76Q101 82 95 82H17Q11 82 11 76Z"/>
+  <g fill="none" stroke-linecap="round">
+    <path d="M46.35 21.35l5.3 5.3m0-5.3-5.3 5.3" stroke="#232327" stroke-width="2.44"/>
+    <path d="M76 23H88M82 17V29" stroke="#f3efe8" stroke-width="3"/>
+  </g>
+  <g transform="translate(25 26) scale(.6)">
+    <path fill="#232327" d="M8 17H36L65 50 36 83H8L38 50Z"/>
+    <path fill="#ef4935" d="M53 83L71 62H97L79 83ZM59 17H84L93 28 80 43Z"/>
+  </g>
+</svg>

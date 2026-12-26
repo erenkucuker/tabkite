@@ -1,0 +1,538 @@
+{
+  "metadata": {
+    "date": "2026-12-26",
+    "machine": "Apple M4 Pro, arm64, macOS 27.2.1",
+    "idle": "60-card HTTP dashboard, 1 tab, then 5 after the speed task. One second settle, median of three consecutive one-second windows per checkpoint. CPU is user + system across tracked processes in % of one core; macOS proc_pid_rusage physical footprint summed across helpers in decimal MB. WebKit helper identification uses newly appeared PIDs and expected renderer counts.",
+    "speed": "10 snapshot + trusted click pairs on dashboard. Median of three batches after warm-up. CLI CPU included. Time in ms per batch.",
+    "versions": {
+      "tabkite": "0.1.0",
+      "dormer": "v2.0.0-preview.1",
+      "tabkite-dormer": "v2.0.0-preview.1 + scripts/dormer-idle.patch (AppKit queue guard)",
+      "agent-browser": "0.45.1"
+    },
+    "sha256": {
+      "tabkite": "fd8d8c6dbb817ac22a150f9a4c86b28c07a9002e8372d19a754f3b328355f2df",
+      "dormer": "d71fe775d58b8a95be5df98bcbbb9944a872a74fef26a14e6b7404f058bceab9",
+      "tabkite-dormer": "797dcb2f04b6159e281196a865cdbbfb0088b3c9c3674e7b83feca48c6b55f8a",
+      "agent-browser": "166d2f06f3ff9aa9ca623cfbe11970ed2106c5cc96c4939891fafe5f6e76a30d"
+    },
+    "command": "python3 bench/run.py idle",
+    "conditions": "Fresh isolated sessions, 1280x720. Offscreen WebKit vs headless Chrome for Testing. tabkite-stock uses the unmodified dormer on PATH instead of the bundled helper. CPU time is cumulative user + system including CLI and helpers, not elapsed time. Three consecutive samples per checkpoint."
+  },
+  "medians": {
+    "tabkite": {
+      "one_tab": {
+        "mb": 69.0,
+        "cpu_pct": 0.12
+      },
+      "five_tabs": {
+        "mb": 229.78,
+        "cpu_pct": 0.37
+      },
+      "ten_pairs": {
+        "cpu_ms": 121.2,
+        "ms": 140.8
+      }
+    },
+    "dormer": {
+      "one_tab": {
+        "mb": 66.69,
+        "cpu_pct": 2.89
+      },
+      "five_tabs": {
+        "mb": 221.49,
+        "cpu_pct": 3.1
+      },
+      "ten_pairs": {
+        "cpu_ms": 16.7,
+        "ms": 17.6
+      }
+    },
+    "agent-browser": {
+      "one_tab": {
+        "mb": 353.24,
+        "cpu_pct": 0.88
+      },
+      "five_tabs": {
+        "mb": 467.93,
+        "cpu_pct": 0.59
+      },
+      "ten_pairs": {
+        "cpu_ms": 242.3,
+        "ms": 658.1
+      }
+    },
+    "tabkite-stock": {
+      "one_tab": {
+        "mb": 68.85,
+        "cpu_pct": 3.43
+      },
+      "five_tabs": {
+        "mb": 229.19,
+        "cpu_pct": 3.62
+      },
+      "ten_pairs": {
+        "cpu_ms": 112.2,
+        "ms": 127.7
+      }
+    }
+  },
+  "measurements": [
+    {
+      "test": "idle",
+      "tool": "tabkite-stock",
+      "tabs": 1,
+      "trial": 0,
+      "ms": 1004.8,
+      "cpu_ms": 59.5,
+      "cpu_pct": 5.92,
+      "mb": 68.9,
+      "peak": 71.67,
+      "processes": 5,
+      "renderers": 1
+    },
+    {
+      "test": "idle",
+      "tool": "tabkite-stock",
+      "tabs": 1,
+      "trial": 1,
+      "ms": 1005.6,
+      "cpu_ms": 29.3,
+      "cpu_pct": 2.91,
+      "mb": 68.85,
+      "peak": 68.91,
+      "processes": 5,
+      "renderers": 1
+    },
+    {
+      "test": "idle",
+      "tool": "tabkite-stock",
+      "tabs": 1,
+      "trial": 2,
+      "ms": 1003.4,
+      "cpu_ms": 34.4,
+      "cpu_pct": 3.43,
+      "mb": 68.85,
+      "peak": 68.85,
+      "processes": 5,
+      "renderers": 1
+    },
+    {
+      "test": "speed",
+      "tool": "tabkite-stock",
+      "round": 0,
+      "ms": 127.7,
+      "cpu_ms": 112.2,
+      "cpu_pct": 87.85,
+      "mb": 86.43,
+      "peak": 86.43,
+      "processes": 5,
+      "renderers": 1
+    },
+    {
+      "test": "speed",
+      "tool": "tabkite-stock",
+      "round": 1,
+      "ms": 134.5,
+      "cpu_ms": 112.2,
+      "cpu_pct": 83.44,
+      "mb": 90.23,
+      "peak": 90.23,
+      "processes": 5,
+      "renderers": 1
+    },
+    {
+      "test": "speed",
+      "tool": "tabkite-stock",
+      "round": 2,
+      "ms": 108.0,
+      "cpu_ms": 94.4,
+      "cpu_pct": 87.46,
+      "mb": 90.02,
+      "peak": 90.23,
+      "processes": 5,
+      "renderers": 1
+    },
+    {
+      "test": "idle",
+      "tool": "tabkite-stock",
+      "tabs": 5,
+      "trial": 0,
+      "ms": 1005.0,
+      "cpu_ms": 36.3,
+      "cpu_pct": 3.62,
+      "mb": 228.27,
+      "peak": 234.79,
+      "processes": 9,
+      "renderers": 5
+    },
+    {
+      "test": "idle",
+      "tool": "tabkite-stock",
+      "tabs": 5,
+      "trial": 1,
+      "ms": 1001.8,
+      "cpu_ms": 37.2,
+      "cpu_pct": 3.71,
+      "mb": 229.2,
+      "peak": 229.46,
+      "processes": 9,
+      "renderers": 5
+    },
+    {
+      "test": "idle",
+      "tool": "tabkite-stock",
+      "tabs": 5,
+      "trial": 2,
+      "ms": 1005.6,
+      "cpu_ms": 30.9,
+      "cpu_pct": 3.07,
+      "mb": 229.19,
+      "peak": 229.2,
+      "processes": 9,
+      "renderers": 5
+    },
+    {
+      "test": "idle",
+      "tool": "tabkite",
+      "tabs": 1,
+      "trial": 0,
+      "ms": 1004.0,
+      "cpu_ms": 3.7,
+      "cpu_pct": 0.37,
+      "mb": 69.06,
+      "peak": 72.16,
+      "processes": 5,
+      "renderers": 1
+    },
+    {
+      "test": "idle",
+      "tool": "tabkite",
+      "tabs": 1,
+      "trial": 1,
+      "ms": 1004.6,
+      "cpu_ms": 1.2,
+      "cpu_pct": 0.12,
+      "mb": 69.0,
+      "peak": 69.06,
+      "processes": 5,
+      "renderers": 1
+    },
+    {
+      "test": "idle",
+      "tool": "tabkite",
+      "tabs": 1,
+      "trial": 2,
+      "ms": 1004.3,
+      "cpu_ms": 0.2,
+      "cpu_pct": 0.02,
+      "mb": 69.0,
+      "peak": 69.0,
+      "processes": 5,
+      "renderers": 1
+    },
+    {
+      "test": "speed",
+      "tool": "tabkite",
+      "round": 0,
+      "ms": 140.8,
+      "cpu_ms": 119.5,
+      "cpu_pct": 84.84,
+      "mb": 86.33,
+      "peak": 86.33,
+      "processes": 5,
+      "renderers": 1
+    },
+    {
+      "test": "speed",
+      "tool": "tabkite",
+      "round": 1,
+      "ms": 135.4,
+      "cpu_ms": 121.2,
+      "cpu_pct": 89.57,
+      "mb": 90.15,
+      "peak": 90.15,
+      "processes": 5,
+      "renderers": 1
+    },
+    {
+      "test": "speed",
+      "tool": "tabkite",
+      "round": 2,
+      "ms": 143.4,
+      "cpu_ms": 127.6,
+      "cpu_pct": 88.99,
+      "mb": 89.61,
+      "peak": 90.0,
+      "processes": 5,
+      "renderers": 1
+    },
+    {
+      "test": "idle",
+      "tool": "tabkite",
+      "tabs": 5,
+      "trial": 0,
+      "ms": 1005.5,
+      "cpu_ms": 3.7,
+      "cpu_pct": 0.37,
+      "mb": 228.86,
+      "peak": 235.04,
+      "processes": 9,
+      "renderers": 5
+    },
+    {
+      "test": "idle",
+      "tool": "tabkite",
+      "tabs": 5,
+      "trial": 1,
+      "ms": 1005.4,
+      "cpu_ms": 9.1,
+      "cpu_pct": 0.91,
+      "mb": 229.81,
+      "peak": 230.04,
+      "processes": 9,
+      "renderers": 5
+    },
+    {
+      "test": "idle",
+      "tool": "tabkite",
+      "tabs": 5,
+      "trial": 2,
+      "ms": 1002.2,
+      "cpu_ms": 1.7,
+      "cpu_pct": 0.17,
+      "mb": 229.78,
+      "peak": 229.81,
+      "processes": 9,
+      "renderers": 5
+    },
+    {
+      "test": "idle",
+      "tool": "dormer",
+      "tabs": 1,
+      "trial": 0,
+      "ms": 1000.9,
+      "cpu_ms": 29.5,
+      "cpu_pct": 2.95,
+      "mb": 66.72,
+      "peak": 69.19,
+      "processes": 4,
+      "renderers": 1
+    },
+    {
+      "test": "idle",
+      "tool": "dormer",
+      "tabs": 1,
+      "trial": 1,
+      "ms": 1001.5,
+      "cpu_ms": 29.0,
+      "cpu_pct": 2.89,
+      "mb": 66.67,
+      "peak": 66.77,
+      "processes": 4,
+      "renderers": 1
+    },
+    {
+      "test": "idle",
+      "tool": "dormer",
+      "tabs": 1,
+      "trial": 2,
+      "ms": 1005.6,
+      "cpu_ms": 25.5,
+      "cpu_pct": 2.54,
+      "mb": 66.69,
+      "peak": 66.69,
+      "processes": 4,
+      "renderers": 1
+    },
+    {
+      "test": "speed",
+      "tool": "dormer",
+      "round": 0,
+      "ms": 19.7,
+      "cpu_ms": 19.9,
+      "cpu_pct": 101.1,
+      "mb": 81.66,
+      "peak": 81.66,
+      "processes": 4,
+      "renderers": 1
+    },
+    {
+      "test": "speed",
+      "tool": "dormer",
+      "round": 1,
+      "ms": 15.0,
+      "cpu_ms": 15.9,
+      "cpu_pct": 106.1,
+      "mb": 84.46,
+      "peak": 84.46,
+      "processes": 4,
+      "renderers": 1
+    },
+    {
+      "test": "speed",
+      "tool": "dormer",
+      "round": 2,
+      "ms": 17.6,
+      "cpu_ms": 16.7,
+      "cpu_pct": 94.9,
+      "mb": 87.3,
+      "peak": 87.3,
+      "processes": 4,
+      "renderers": 1
+    },
+    {
+      "test": "idle",
+      "tool": "dormer",
+      "tabs": 5,
+      "trial": 0,
+      "ms": 1005.4,
+      "cpu_ms": 31.2,
+      "cpu_pct": 3.1,
+      "mb": 220.37,
+      "peak": 227.58,
+      "processes": 8,
+      "renderers": 5
+    },
+    {
+      "test": "idle",
+      "tool": "dormer",
+      "tabs": 5,
+      "trial": 1,
+      "ms": 1005.4,
+      "cpu_ms": 37.1,
+      "cpu_pct": 3.69,
+      "mb": 221.49,
+      "peak": 221.52,
+      "processes": 8,
+      "renderers": 5
+    },
+    {
+      "test": "idle",
+      "tool": "dormer",
+      "tabs": 5,
+      "trial": 2,
+      "ms": 1002.5,
+      "cpu_ms": 28.8,
+      "cpu_pct": 2.87,
+      "mb": 221.49,
+      "peak": 221.49,
+      "processes": 8,
+      "renderers": 5
+    },
+    {
+      "test": "idle",
+      "tool": "agent-browser",
+      "tabs": 1,
+      "trial": 0,
+      "ms": 1005.6,
+      "cpu_ms": 136.9,
+      "cpu_pct": 13.62,
+      "mb": 352.8,
+      "peak": 587.76,
+      "processes": 13,
+      "renderers": 8
+    },
+    {
+      "test": "idle",
+      "tool": "agent-browser",
+      "tabs": 1,
+      "trial": 1,
+      "ms": 1001.0,
+      "cpu_ms": 8.4,
+      "cpu_pct": 0.84,
+      "mb": 353.24,
+      "peak": 353.45,
+      "processes": 13,
+      "renderers": 8
+    },
+    {
+      "test": "idle",
+      "tool": "agent-browser",
+      "tabs": 1,
+      "trial": 2,
+      "ms": 1005.9,
+      "cpu_ms": 8.9,
+      "cpu_pct": 0.88,
+      "mb": 353.4,
+      "peak": 353.4,
+      "processes": 13,
+      "renderers": 8
+    },
+    {
+      "test": "speed",
+      "tool": "agent-browser",
+      "round": 0,
+      "ms": 687.0,
+      "cpu_ms": 264.3,
+      "cpu_pct": 38.46,
+      "mb": 578.75,
+      "peak": 578.75,
+      "processes": 13,
+      "renderers": 8
+    },
+    {
+      "test": "speed",
+      "tool": "agent-browser",
+      "round": 1,
+      "ms": 658.1,
+      "cpu_ms": 242.3,
+      "cpu_pct": 36.82,
+      "mb": 578.21,
+      "peak": 579.5,
+      "processes": 13,
+      "renderers": 8
+    },
+    {
+      "test": "speed",
+      "tool": "agent-browser",
+      "round": 2,
+      "ms": 657.5,
+      "cpu_ms": 230.3,
+      "cpu_pct": 35.02,
+      "mb": 580.27,
+      "peak": 580.27,
+      "processes": 13,
+      "renderers": 8
+    },
+    {
+      "test": "idle",
+      "tool": "agent-browser",
+      "tabs": 5,
+      "trial": 0,
+      "ms": 1002.3,
+      "cpu_ms": 78.6,
+      "cpu_pct": 7.84,
+      "mb": 468.11,
+      "peak": 690.61,
+      "processes": 17,
+      "renderers": 12
+    },
+    {
+      "test": "idle",
+      "tool": "agent-browser",
+      "tabs": 5,
+      "trial": 1,
+      "ms": 1005.5,
+      "cpu_ms": 4.5,
+      "cpu_pct": 0.45,
+      "mb": 467.79,
+      "peak": 468.11,
+      "processes": 17,
+      "renderers": 12
+    },
+    {
+      "test": "idle",
+      "tool": "agent-browser",
+      "tabs": 5,
+      "trial": 2,
+      "ms": 1003.3,
+      "cpu_ms": 5.9,
+      "cpu_pct": 0.59,
+      "mb": 467.93,
+      "peak": 467.93,
+      "processes": 17,
+      "renderers": 12
+    }
+  ]
+}

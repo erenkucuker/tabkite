@@ -1,0 +1,1692 @@
+{
+  "metadata": {
+    "date": "2026-12-26",
+    "machine": "Apple M4 Pro, arm64, macOS 27.2.1",
+    "versions": {
+      "tabskim": "0.1.0",
+      "dormer": "v2.0.0-preview.1 (209382774cfc5d43b5ce33c20495cd19cf5f452e)",
+      "agent-browser": "0.45.1",
+      "React": "18.3.1",
+      "tiktoken": "0.14.0"
+    },
+    "sha256": {
+      "tabskim": "3bec4334243024352424b9993d270c701848dc19a70a2efe3dc84364c36a9993",
+      "tabskim-dormer": "b891c891f0dfc001b4605353ea715e0555480be2b2bf6315730abbe83afedfaf",
+      "dormer": "d71fe775d58b8a95be5df98bcbbb9944a872a74fef26a14e6b7404f058bceab9"
+    },
+    "commands": [
+      "sh scripts/build-dormer.sh",
+      "cargo build --release --locked",
+      "bench/run.py idle local sites",
+      "bench/model.py --extended --rounds 1"
+    ],
+    "conditions": "Fresh sessions, 1280x720, offscreen WebKit vs headless Chrome for Testing. tabskim-stock is the same Tabskim release with TABSKIM_DORMER=dormer; tabskim uses its sibling tabskim-dormer. No shared browser profiles. One machine, sequential browser measurements except model tasks. Measurements are not independent population estimates.",
+    "idle": "60-card HTTP dashboard, 1 tab, then 5 after the speed task. One second settle, median of three consecutive one-second windows per checkpoint. CPU is user + system across tracked processes in % of one core; macOS proc_pid_rusage physical footprint summed across helpers in decimal MB. WebKit helper identification uses newly appeared PIDs and expected renderer counts.",
+    "speed": "10 snapshot + trusted click pairs on dashboard. Median of three batches after warm-up. CLI CPU included. Time in ms per batch.",
+    "sites": "Single pass of five public reads and local React inventory. Checks require expected fields. Two seconds settle before snapshots and three seconds idle after. Live pages may change or block. Dormer returns the full preview_snapshot for both modes.",
+    "counts": "o200k_base tool-output tokens (not LLM usage); schema_tokens counts compact JSON tools/list array only. model_trials are provider-reported input/output/cache totals, one run of each synthetic task per browser; not monetary costs. No public page data sent to the model."
+  },
+  "medians_and_results": {
+    "tabskim-stock": {
+      "idle": {
+        "1": {
+          "cpu_pct": 3.19,
+          "mb": 72.93
+        },
+        "5": {
+          "cpu_pct": 3.95,
+          "mb": 231.56
+        }
+      },
+      "speed": {
+        "ms": 164.1,
+        "cpu_ms": 135.2
+      }
+    },
+    "tabskim": {
+      "idle": {
+        "1": {
+          "cpu_pct": 0.12,
+          "mb": 68.26
+        },
+        "5": {
+          "cpu_pct": 0.54,
+          "mb": 227.91
+        }
+      },
+      "speed": {
+        "ms": 161.5,
+        "cpu_ms": 133.6
+      },
+      "checks_passed": 11,
+      "failed_checks": [],
+      "model": {
+        "success": 8,
+        "totalTokens": 12119,
+        "calls": 16
+      },
+      "shop_tokens": 233,
+      "react": {
+        "content_ok": true,
+        "full": 1334,
+        "interactive": 528,
+        "interaction": true
+      }
+    },
+    "dormer": {
+      "idle": {
+        "1": {
+          "cpu_pct": 3.92,
+          "mb": 66.69
+        },
+        "5": {
+          "cpu_pct": 4.14,
+          "mb": 227.1
+        }
+      },
+      "speed": {
+        "ms": 70.8,
+        "cpu_ms": 44.6
+      },
+      "checks_passed": 11,
+      "failed_checks": [],
+      "model": {
+        "success": 8,
+        "totalTokens": 137819,
+        "calls": 16
+      },
+      "shop_tokens": 19023,
+      "react": {
+        "content_ok": true,
+        "full": 11769,
+        "interactive": 11769,
+        "interaction": true
+      }
+    },
+    "agent-browser": {
+      "idle": {
+        "1": {
+          "cpu_pct": 0.93,
+          "mb": 350.29
+        },
+        "5": {
+          "cpu_pct": 0.84,
+          "mb": 466.15
+        }
+      },
+      "speed": {
+        "ms": 673.5,
+        "cpu_ms": 258.4
+      },
+      "checks_passed": 11,
+      "failed_checks": [],
+      "model": {
+        "success": 8,
+        "totalTokens": 35581,
+        "calls": 16
+      },
+      "shop_tokens": 803,
+      "react": {
+        "content_ok": true,
+        "full": 4907,
+        "interactive": 4698,
+        "interaction": true
+      }
+    }
+  },
+  "measurements": [
+    {
+      "test": "idle",
+      "tool": "tabskim-stock",
+      "tabs": 1,
+      "trial": 0,
+      "ms": 1003.9,
+      "cpu_ms": 27.4,
+      "cpu_pct": 2.73,
+      "mb": 73.03,
+      "peak": 75.35,
+      "processes": 5,
+      "renderers": 1
+    },
+    {
+      "test": "idle",
+      "tool": "tabskim-stock",
+      "tabs": 1,
+      "trial": 1,
+      "ms": 1004.0,
+      "cpu_ms": 32.0,
+      "cpu_pct": 3.19,
+      "mb": 72.93,
+      "peak": 73.06,
+      "processes": 5,
+      "renderers": 1
+    },
+    {
+      "test": "idle",
+      "tool": "tabskim-stock",
+      "tabs": 1,
+      "trial": 2,
+      "ms": 1011.9,
+      "cpu_ms": 37.0,
+      "cpu_pct": 3.65,
+      "mb": 72.8,
+      "peak": 72.93,
+      "processes": 5,
+      "renderers": 1
+    },
+    {
+      "test": "speed",
+      "tool": "tabskim-stock",
+      "round": 0,
+      "ms": 198.4,
+      "cpu_ms": 154.0,
+      "cpu_pct": 77.61,
+      "mb": 90.84,
+      "peak": 90.84,
+      "processes": 5,
+      "renderers": 1
+    },
+    {
+      "test": "speed",
+      "tool": "tabskim-stock",
+      "round": 1,
+      "ms": 162.9,
+      "cpu_ms": 134.8,
+      "cpu_pct": 82.72,
+      "mb": 92.9,
+      "peak": 92.9,
+      "processes": 5,
+      "renderers": 1
+    },
+    {
+      "test": "speed",
+      "tool": "tabskim-stock",
+      "round": 2,
+      "ms": 164.1,
+      "cpu_ms": 135.2,
+      "cpu_pct": 82.39,
+      "mb": 94.29,
+      "peak": 94.29,
+      "processes": 5,
+      "renderers": 1
+    },
+    {
+      "test": "idle",
+      "tool": "tabskim-stock",
+      "tabs": 5,
+      "trial": 0,
+      "ms": 1005.8,
+      "cpu_ms": 39.7,
+      "cpu_pct": 3.95,
+      "mb": 231.56,
+      "peak": 232.66,
+      "processes": 9,
+      "renderers": 5
+    },
+    {
+      "test": "idle",
+      "tool": "tabskim-stock",
+      "tabs": 5,
+      "trial": 1,
+      "ms": 1002.9,
+      "cpu_ms": 39.8,
+      "cpu_pct": 3.97,
+      "mb": 231.66,
+      "peak": 231.81,
+      "processes": 9,
+      "renderers": 5
+    },
+    {
+      "test": "idle",
+      "tool": "tabskim-stock",
+      "tabs": 5,
+      "trial": 2,
+      "ms": 1001.2,
+      "cpu_ms": 37.9,
+      "cpu_pct": 3.79,
+      "mb": 231.56,
+      "peak": 231.66,
+      "processes": 9,
+      "renderers": 5
+    },
+    {
+      "test": "idle",
+      "tool": "tabskim",
+      "tabs": 1,
+      "trial": 0,
+      "ms": 1019.3,
+      "cpu_ms": 3.2,
+      "cpu_pct": 0.31,
+      "mb": 68.34,
+      "peak": 70.09,
+      "processes": 5,
+      "renderers": 1
+    },
+    {
+      "test": "idle",
+      "tool": "tabskim",
+      "tabs": 1,
+      "trial": 1,
+      "ms": 1009.6,
+      "cpu_ms": 1.2,
+      "cpu_pct": 0.12,
+      "mb": 68.26,
+      "peak": 68.34,
+      "processes": 5,
+      "renderers": 1
+    },
+    {
+      "test": "idle",
+      "tool": "tabskim",
+      "tabs": 1,
+      "trial": 2,
+      "ms": 1005.4,
+      "cpu_ms": 0.2,
+      "cpu_pct": 0.01,
+      "mb": 68.26,
+      "peak": 68.26,
+      "processes": 5,
+      "renderers": 1
+    },
+    {
+      "test": "speed",
+      "tool": "tabskim",
+      "round": 0,
+      "ms": 171.8,
+      "cpu_ms": 132.9,
+      "cpu_pct": 77.34,
+      "mb": 85.68,
+      "peak": 85.68,
+      "processes": 5,
+      "renderers": 1
+    },
+    {
+      "test": "speed",
+      "tool": "tabskim",
+      "round": 1,
+      "ms": 156.2,
+      "cpu_ms": 133.6,
+      "cpu_pct": 85.53,
+      "mb": 89.67,
+      "peak": 89.67,
+      "processes": 5,
+      "renderers": 1
+    },
+    {
+      "test": "speed",
+      "tool": "tabskim",
+      "round": 2,
+      "ms": 161.5,
+      "cpu_ms": 135.8,
+      "cpu_pct": 84.09,
+      "mb": 89.71,
+      "peak": 90.03,
+      "processes": 5,
+      "renderers": 1
+    },
+    {
+      "test": "idle",
+      "tool": "tabskim",
+      "tabs": 5,
+      "trial": 0,
+      "ms": 1006.8,
+      "cpu_ms": 5.4,
+      "cpu_pct": 0.54,
+      "mb": 227.86,
+      "peak": 230.53,
+      "processes": 9,
+      "renderers": 5
+    },
+    {
+      "test": "idle",
+      "tool": "tabskim",
+      "tabs": 5,
+      "trial": 1,
+      "ms": 1000.9,
+      "cpu_ms": 8.6,
+      "cpu_pct": 0.86,
+      "mb": 227.91,
+      "peak": 228.14,
+      "processes": 9,
+      "renderers": 5
+    },
+    {
+      "test": "idle",
+      "tool": "tabskim",
+      "tabs": 5,
+      "trial": 2,
+      "ms": 1005.3,
+      "cpu_ms": 3.0,
+      "cpu_pct": 0.3,
+      "mb": 234.28,
+      "peak": 234.3,
+      "processes": 9,
+      "renderers": 5
+    },
+    {
+      "test": "idle",
+      "tool": "dormer",
+      "tabs": 1,
+      "trial": 0,
+      "ms": 1004.3,
+      "cpu_ms": 39.3,
+      "cpu_pct": 3.92,
+      "mb": 66.75,
+      "peak": 68.86,
+      "processes": 4,
+      "renderers": 1
+    },
+    {
+      "test": "idle",
+      "tool": "dormer",
+      "tabs": 1,
+      "trial": 1,
+      "ms": 1005.4,
+      "cpu_ms": 39.7,
+      "cpu_pct": 3.95,
+      "mb": 66.67,
+      "peak": 66.75,
+      "processes": 4,
+      "renderers": 1
+    },
+    {
+      "test": "idle",
+      "tool": "dormer",
+      "tabs": 1,
+      "trial": 2,
+      "ms": 1012.0,
+      "cpu_ms": 38.7,
+      "cpu_pct": 3.82,
+      "mb": 66.69,
+      "peak": 66.69,
+      "processes": 4,
+      "renderers": 1
+    },
+    {
+      "test": "speed",
+      "tool": "dormer",
+      "round": 0,
+      "ms": 70.8,
+      "cpu_ms": 44.6,
+      "cpu_pct": 63.0,
+      "mb": 81.73,
+      "peak": 81.73,
+      "processes": 4,
+      "renderers": 1
+    },
+    {
+      "test": "speed",
+      "tool": "dormer",
+      "round": 1,
+      "ms": 79.9,
+      "cpu_ms": 48.9,
+      "cpu_pct": 61.27,
+      "mb": 84.2,
+      "peak": 84.2,
+      "processes": 4,
+      "renderers": 1
+    },
+    {
+      "test": "speed",
+      "tool": "dormer",
+      "round": 2,
+      "ms": 46.8,
+      "cpu_ms": 36.2,
+      "cpu_pct": 77.23,
+      "mb": 86.77,
+      "peak": 86.77,
+      "processes": 4,
+      "renderers": 1
+    },
+    {
+      "test": "idle",
+      "tool": "dormer",
+      "tabs": 5,
+      "trial": 0,
+      "ms": 1005.4,
+      "cpu_ms": 41.6,
+      "cpu_pct": 4.14,
+      "mb": 229.41,
+      "peak": 238.92,
+      "processes": 8,
+      "renderers": 5
+    },
+    {
+      "test": "idle",
+      "tool": "dormer",
+      "tabs": 5,
+      "trial": 1,
+      "ms": 1003.6,
+      "cpu_ms": 43.1,
+      "cpu_pct": 4.3,
+      "mb": 227.06,
+      "peak": 229.41,
+      "processes": 8,
+      "renderers": 5
+    },
+    {
+      "test": "idle",
+      "tool": "dormer",
+      "tabs": 5,
+      "trial": 2,
+      "ms": 1005.7,
+      "cpu_ms": 40.3,
+      "cpu_pct": 4.0,
+      "mb": 227.1,
+      "peak": 227.1,
+      "processes": 8,
+      "renderers": 5
+    },
+    {
+      "test": "idle",
+      "tool": "agent-browser",
+      "tabs": 1,
+      "trial": 0,
+      "ms": 1001.8,
+      "cpu_ms": 163.5,
+      "cpu_pct": 16.32,
+      "mb": 350.31,
+      "peak": 583.06,
+      "processes": 13,
+      "renderers": 8
+    },
+    {
+      "test": "idle",
+      "tool": "agent-browser",
+      "tabs": 1,
+      "trial": 1,
+      "ms": 1001.6,
+      "cpu_ms": 9.3,
+      "cpu_pct": 0.93,
+      "mb": 350.27,
+      "peak": 350.5,
+      "processes": 13,
+      "renderers": 8
+    },
+    {
+      "test": "idle",
+      "tool": "agent-browser",
+      "tabs": 1,
+      "trial": 2,
+      "ms": 1001.2,
+      "cpu_ms": 3.2,
+      "cpu_pct": 0.32,
+      "mb": 350.29,
+      "peak": 350.29,
+      "processes": 13,
+      "renderers": 8
+    },
+    {
+      "test": "speed",
+      "tool": "agent-browser",
+      "round": 0,
+      "ms": 662.1,
+      "cpu_ms": 258.4,
+      "cpu_pct": 39.02,
+      "mb": 577.9,
+      "peak": 577.9,
+      "processes": 13,
+      "renderers": 8
+    },
+    {
+      "test": "speed",
+      "tool": "agent-browser",
+      "round": 1,
+      "ms": 723.8,
+      "cpu_ms": 273.2,
+      "cpu_pct": 37.74,
+      "mb": 577.11,
+      "peak": 578.78,
+      "processes": 13,
+      "renderers": 8
+    },
+    {
+      "test": "speed",
+      "tool": "agent-browser",
+      "round": 2,
+      "ms": 673.5,
+      "cpu_ms": 251.0,
+      "cpu_pct": 37.27,
+      "mb": 579.32,
+      "peak": 579.32,
+      "processes": 13,
+      "renderers": 8
+    },
+    {
+      "test": "idle",
+      "tool": "agent-browser",
+      "tabs": 5,
+      "trial": 0,
+      "ms": 1004.7,
+      "cpu_ms": 64.8,
+      "cpu_pct": 6.45,
+      "mb": 468.03,
+      "peak": 692.33,
+      "processes": 17,
+      "renderers": 12
+    },
+    {
+      "test": "idle",
+      "tool": "agent-browser",
+      "tabs": 5,
+      "trial": 1,
+      "ms": 1005.6,
+      "cpu_ms": 8.5,
+      "cpu_pct": 0.84,
+      "mb": 466.08,
+      "peak": 468.03,
+      "processes": 17,
+      "renderers": 12
+    },
+    {
+      "test": "idle",
+      "tool": "agent-browser",
+      "tabs": 5,
+      "trial": 2,
+      "ms": 1000.8,
+      "cpu_ms": 3.4,
+      "cpu_pct": 0.34,
+      "mb": 466.15,
+      "peak": 466.15,
+      "processes": 17,
+      "renderers": 12
+    },
+    {
+      "test": "shop",
+      "tool": "tabskim",
+      "ok": true,
+      "tokens": 233,
+      "steps": [
+        1,
+        176,
+        1,
+        17,
+        1,
+        17,
+        1,
+        6,
+        1,
+        12
+      ]
+    },
+    {
+      "test": "form",
+      "tool": "tabskim",
+      "ok": true
+    },
+    {
+      "test": "shadow",
+      "tool": "tabskim",
+      "ok": true
+    },
+    {
+      "test": "frame",
+      "tool": "tabskim",
+      "ok": true
+    },
+    {
+      "test": "mcp",
+      "tool": "tabskim",
+      "ok": true,
+      "version": "0.1.0",
+      "tools": 1,
+      "schema_tokens": 360,
+      "reply_tokens": 17
+    },
+    {
+      "test": "shop",
+      "tool": "dormer",
+      "ok": true,
+      "tokens": 19023,
+      "steps": [
+        62,
+        6127,
+        10,
+        6027,
+        10,
+        6131,
+        10,
+        383,
+        10,
+        253
+      ]
+    },
+    {
+      "test": "form",
+      "tool": "dormer",
+      "ok": true
+    },
+    {
+      "test": "shadow",
+      "tool": "dormer",
+      "ok": true
+    },
+    {
+      "test": "frame",
+      "tool": "dormer",
+      "ok": true
+    },
+    {
+      "test": "mcp",
+      "tool": "dormer",
+      "ok": true,
+      "version": "2.0.0",
+      "tools": 30,
+      "schema_tokens": 2999,
+      "reply_tokens": 411
+    },
+    {
+      "test": "shop",
+      "tool": "agent-browser",
+      "ok": true,
+      "tokens": 803,
+      "steps": [
+        17,
+        631,
+        2,
+        46,
+        2,
+        46,
+        2,
+        25,
+        2,
+        30
+      ]
+    },
+    {
+      "test": "form",
+      "tool": "agent-browser",
+      "ok": true
+    },
+    {
+      "test": "shadow",
+      "tool": "agent-browser",
+      "ok": true
+    },
+    {
+      "test": "frame",
+      "tool": "agent-browser",
+      "ok": true
+    },
+    {
+      "test": "mcp",
+      "tool": "agent-browser",
+      "ok": true,
+      "version": "0.45.1",
+      "tools": 36,
+      "schema_tokens": 7778,
+      "reply_tokens": 20
+    },
+    {
+      "test": "amazon",
+      "tool": "tabskim",
+      "ok": true,
+      "content_ok": true,
+      "load": {
+        "ms": 5342.2,
+        "cpu_ms": 5113.4,
+        "cpu_pct": 95.72,
+        "mb": 641.8,
+        "peak": 641.8,
+        "processes": 5,
+        "renderers": 1
+      },
+      "scan": {
+        "ms": 62.8,
+        "cpu_ms": 114.6,
+        "cpu_pct": 182.51,
+        "mb": 533.24,
+        "peak": 533.24,
+        "processes": 5,
+        "renderers": 1
+      },
+      "idle": {
+        "ms": 3005.8,
+        "cpu_ms": 469.0,
+        "cpu_pct": 15.6,
+        "mb": 578.08,
+        "peak": 578.13,
+        "processes": 5,
+        "renderers": 1
+      },
+      "full": 9901,
+      "interactive": 7100
+    },
+    {
+      "test": "amazon",
+      "tool": "dormer",
+      "ok": true,
+      "content_ok": true,
+      "load": {
+        "ms": 4843.2,
+        "cpu_ms": 5080.4,
+        "cpu_pct": 104.9,
+        "mb": 663.56,
+        "peak": 663.56,
+        "processes": 4,
+        "renderers": 1
+      },
+      "scan": {
+        "ms": 71.7,
+        "cpu_ms": 110.2,
+        "cpu_pct": 153.66,
+        "mb": 618.34,
+        "peak": 618.34,
+        "processes": 4,
+        "renderers": 1
+      },
+      "idle": {
+        "ms": 3006.5,
+        "cpu_ms": 562.0,
+        "cpu_pct": 18.69,
+        "mb": 614.04,
+        "peak": 640.91,
+        "processes": 4,
+        "renderers": 1
+      },
+      "full": 61647,
+      "interactive": 61635
+    },
+    {
+      "test": "amazon",
+      "tool": "agent-browser",
+      "ok": true,
+      "content_ok": true,
+      "load": {
+        "ms": 5735.3,
+        "cpu_ms": 4596.1,
+        "cpu_pct": 80.14,
+        "mb": 1189.89,
+        "peak": 1189.89,
+        "processes": 14,
+        "renderers": 8
+      },
+      "scan": {
+        "ms": 257.2,
+        "cpu_ms": 472.4,
+        "cpu_pct": 183.69,
+        "mb": 1151.75,
+        "peak": 1151.75,
+        "processes": 15,
+        "renderers": 9
+      },
+      "idle": {
+        "ms": 3007.7,
+        "cpu_ms": 844.5,
+        "cpu_pct": 28.08,
+        "mb": 916.95,
+        "peak": 1156.26,
+        "processes": 13,
+        "renderers": 7
+      },
+      "full": 20169,
+      "interactive": 10224
+    },
+    {
+      "test": "github",
+      "tool": "dormer",
+      "ok": true,
+      "content_ok": true,
+      "load": {
+        "ms": 1572.7,
+        "cpu_ms": 798.9,
+        "cpu_pct": 50.8,
+        "mb": 245.89,
+        "peak": 245.89,
+        "processes": 4,
+        "renderers": 1
+      },
+      "scan": {
+        "ms": 48.1,
+        "cpu_ms": 51.1,
+        "cpu_pct": 106.19,
+        "mb": 307.92,
+        "peak": 307.92,
+        "processes": 4,
+        "renderers": 1
+      },
+      "idle": {
+        "ms": 3051.8,
+        "cpu_ms": 109.0,
+        "cpu_pct": 3.57,
+        "mb": 305.75,
+        "peak": 307.92,
+        "processes": 4,
+        "renderers": 1
+      },
+      "full": 59532,
+      "interactive": 59534
+    },
+    {
+      "test": "github",
+      "tool": "agent-browser",
+      "ok": true,
+      "content_ok": true,
+      "load": {
+        "ms": 1660.2,
+        "cpu_ms": 1196.2,
+        "cpu_pct": 72.05,
+        "mb": 742.01,
+        "peak": 742.01,
+        "processes": 12,
+        "renderers": 7
+      },
+      "scan": {
+        "ms": 355.8,
+        "cpu_ms": 286.5,
+        "cpu_pct": 80.52,
+        "mb": 704.87,
+        "peak": 704.87,
+        "processes": 13,
+        "renderers": 8
+      },
+      "idle": {
+        "ms": 3005.5,
+        "cpu_ms": 25.6,
+        "cpu_pct": 0.85,
+        "mb": 530.17,
+        "peak": 704.87,
+        "processes": 13,
+        "renderers": 8
+      },
+      "full": 13187,
+      "interactive": 8642
+    },
+    {
+      "test": "github",
+      "tool": "tabskim",
+      "ok": true,
+      "content_ok": true,
+      "load": {
+        "ms": 1112.4,
+        "cpu_ms": 743.4,
+        "cpu_pct": 66.83,
+        "mb": 248.58,
+        "peak": 248.58,
+        "processes": 5,
+        "renderers": 1
+      },
+      "scan": {
+        "ms": 23.7,
+        "cpu_ms": 26.6,
+        "cpu_pct": 111.98,
+        "mb": 287.05,
+        "peak": 287.05,
+        "processes": 5,
+        "renderers": 1
+      },
+      "idle": {
+        "ms": 3005.5,
+        "cpu_ms": 32.2,
+        "cpu_pct": 1.07,
+        "mb": 283.81,
+        "peak": 287.12,
+        "processes": 5,
+        "renderers": 1
+      },
+      "full": 4298,
+      "interactive": 2427
+    },
+    {
+      "test": "hn",
+      "tool": "agent-browser",
+      "ok": true,
+      "content_ok": true,
+      "load": {
+        "ms": 1394.4,
+        "cpu_ms": 302.4,
+        "cpu_pct": 21.69,
+        "mb": 592.48,
+        "peak": 592.48,
+        "processes": 12,
+        "renderers": 7
+      },
+      "scan": {
+        "ms": 59.7,
+        "cpu_ms": 74.3,
+        "cpu_pct": 124.44,
+        "mb": 377.01,
+        "peak": 377.01,
+        "processes": 13,
+        "renderers": 8
+      },
+      "idle": {
+        "ms": 3002.0,
+        "cpu_ms": 11.7,
+        "cpu_pct": 0.39,
+        "mb": 370.69,
+        "peak": 377.01,
+        "processes": 13,
+        "renderers": 8
+      },
+      "full": 7380,
+      "interactive": 5686
+    },
+    {
+      "test": "hn",
+      "tool": "tabskim",
+      "ok": true,
+      "content_ok": true,
+      "load": {
+        "ms": 1116.3,
+        "cpu_ms": 133.6,
+        "cpu_pct": 11.97,
+        "mb": 76.3,
+        "peak": 76.3,
+        "processes": 5,
+        "renderers": 1
+      },
+      "scan": {
+        "ms": 24.8,
+        "cpu_ms": 23.7,
+        "cpu_pct": 95.21,
+        "mb": 89.69,
+        "peak": 89.69,
+        "processes": 5,
+        "renderers": 1
+      },
+      "idle": {
+        "ms": 3013.3,
+        "cpu_ms": 7.8,
+        "cpu_pct": 0.26,
+        "mb": 86.64,
+        "peak": 89.69,
+        "processes": 5,
+        "renderers": 1
+      },
+      "full": 2426,
+      "interactive": 1872
+    },
+    {
+      "test": "hn",
+      "tool": "dormer",
+      "ok": true,
+      "content_ok": true,
+      "load": {
+        "ms": 1098.5,
+        "cpu_ms": 145.7,
+        "cpu_pct": 13.26,
+        "mb": 79.61,
+        "peak": 79.61,
+        "processes": 4,
+        "renderers": 1
+      },
+      "scan": {
+        "ms": 21.2,
+        "cpu_ms": 21.4,
+        "cpu_pct": 100.94,
+        "mb": 89.2,
+        "peak": 89.2,
+        "processes": 4,
+        "renderers": 1
+      },
+      "idle": {
+        "ms": 3010.1,
+        "cpu_ms": 99.0,
+        "cpu_pct": 3.29,
+        "mb": 86.26,
+        "peak": 89.2,
+        "processes": 4,
+        "renderers": 1
+      },
+      "full": 41258,
+      "interactive": 41264
+    },
+    {
+      "test": "wiki",
+      "tool": "tabskim",
+      "ok": true,
+      "content_ok": true,
+      "load": {
+        "ms": 1192.2,
+        "cpu_ms": 750.0,
+        "cpu_pct": 62.91,
+        "mb": 184.96,
+        "peak": 184.96,
+        "processes": 5,
+        "renderers": 1
+      },
+      "scan": {
+        "ms": 93.6,
+        "cpu_ms": 97.7,
+        "cpu_pct": 104.42,
+        "mb": 233.95,
+        "peak": 233.95,
+        "processes": 5,
+        "renderers": 1
+      },
+      "idle": {
+        "ms": 3003.9,
+        "cpu_ms": 5.1,
+        "cpu_pct": 0.17,
+        "mb": 234.98,
+        "peak": 235.1,
+        "processes": 5,
+        "renderers": 1
+      },
+      "full": 50006,
+      "interactive": 25111
+    },
+    {
+      "test": "wiki",
+      "tool": "dormer",
+      "ok": true,
+      "content_ok": true,
+      "load": {
+        "ms": 1161.0,
+        "cpu_ms": 696.9,
+        "cpu_pct": 60.03,
+        "mb": 183.34,
+        "peak": 183.34,
+        "processes": 4,
+        "renderers": 1
+      },
+      "scan": {
+        "ms": 51.0,
+        "cpu_ms": 43.2,
+        "cpu_pct": 84.77,
+        "mb": 228.94,
+        "peak": 228.94,
+        "processes": 4,
+        "renderers": 1
+      },
+      "idle": {
+        "ms": 3007.0,
+        "cpu_ms": 114.4,
+        "cpu_pct": 3.81,
+        "mb": 214.39,
+        "peak": 228.94,
+        "processes": 4,
+        "renderers": 1
+      },
+      "full": 57218,
+      "interactive": 57221
+    },
+    {
+      "test": "wiki",
+      "tool": "agent-browser",
+      "ok": true,
+      "content_ok": true,
+      "load": {
+        "ms": 1765.8,
+        "cpu_ms": 837.2,
+        "cpu_pct": 47.41,
+        "mb": 713.11,
+        "peak": 716.85,
+        "processes": 12,
+        "renderers": 7
+      },
+      "scan": {
+        "ms": 727.4,
+        "cpu_ms": 907.0,
+        "cpu_pct": 124.69,
+        "mb": 827.72,
+        "peak": 857.42,
+        "processes": 13,
+        "renderers": 8
+      },
+      "idle": {
+        "ms": 3004.2,
+        "cpu_ms": 174.1,
+        "cpu_pct": 5.8,
+        "mb": 597.9,
+        "peak": 827.72,
+        "processes": 13,
+        "renderers": 8
+      },
+      "full": 109580,
+      "interactive": 50456
+    },
+    {
+      "test": "reactlive",
+      "tool": "dormer",
+      "ok": true,
+      "content_ok": true,
+      "load": {
+        "ms": 1100.4,
+        "cpu_ms": 760.4,
+        "cpu_pct": 69.1,
+        "mb": 241.31,
+        "peak": 241.31,
+        "processes": 4,
+        "renderers": 1
+      },
+      "scan": {
+        "ms": 60.7,
+        "cpu_ms": 71.0,
+        "cpu_pct": 116.9,
+        "mb": 288.56,
+        "peak": 288.56,
+        "processes": 4,
+        "renderers": 1
+      },
+      "idle": {
+        "ms": 3005.2,
+        "cpu_ms": 110.3,
+        "cpu_pct": 3.67,
+        "mb": 285.09,
+        "peak": 288.56,
+        "processes": 4,
+        "renderers": 1
+      },
+      "full": 44431,
+      "interactive": 44433
+    },
+    {
+      "test": "reactlive",
+      "tool": "agent-browser",
+      "ok": true,
+      "content_ok": true,
+      "load": {
+        "ms": 1145.6,
+        "cpu_ms": 849.1,
+        "cpu_pct": 74.12,
+        "mb": 693.29,
+        "peak": 693.29,
+        "processes": 12,
+        "renderers": 7
+      },
+      "scan": {
+        "ms": 239.4,
+        "cpu_ms": 248.4,
+        "cpu_pct": 103.76,
+        "mb": 713.08,
+        "peak": 713.08,
+        "processes": 13,
+        "renderers": 8
+      },
+      "idle": {
+        "ms": 3004.9,
+        "cpu_ms": 19.7,
+        "cpu_pct": 0.65,
+        "mb": 483.2,
+        "peak": 713.08,
+        "processes": 13,
+        "renderers": 8
+      },
+      "full": 12659,
+      "interactive": 3812
+    },
+    {
+      "test": "reactlive",
+      "tool": "tabskim",
+      "ok": true,
+      "content_ok": true,
+      "load": {
+        "ms": 1534.3,
+        "cpu_ms": 842.3,
+        "cpu_pct": 54.9,
+        "mb": 231.02,
+        "peak": 237.67,
+        "processes": 5,
+        "renderers": 1
+      },
+      "scan": {
+        "ms": 22.6,
+        "cpu_ms": 26.5,
+        "cpu_pct": 117.49,
+        "mb": 272.8,
+        "peak": 272.8,
+        "processes": 5,
+        "renderers": 1
+      },
+      "idle": {
+        "ms": 3005.4,
+        "cpu_ms": 6.1,
+        "cpu_pct": 0.2,
+        "mb": 271.91,
+        "peak": 272.8,
+        "processes": 5,
+        "renderers": 1
+      },
+      "full": 4275,
+      "interactive": 733
+    },
+    {
+      "test": "react",
+      "tool": "agent-browser",
+      "ok": true,
+      "content_ok": true,
+      "load": {
+        "ms": 78.7,
+        "cpu_ms": 287.6,
+        "cpu_pct": 365.27,
+        "mb": 584.1,
+        "peak": 584.1,
+        "processes": 12,
+        "renderers": 7
+      },
+      "scan": {
+        "ms": 52.3,
+        "cpu_ms": 47.3,
+        "cpu_pct": 90.56,
+        "mb": 370.43,
+        "peak": 370.43,
+        "processes": 13,
+        "renderers": 8
+      },
+      "idle": {
+        "ms": 3004.9,
+        "cpu_ms": 20.2,
+        "cpu_pct": 0.67,
+        "mb": 370.46,
+        "peak": 371.11,
+        "processes": 13,
+        "renderers": 8
+      },
+      "full": 4907,
+      "interactive": 4698,
+      "interaction": true
+    },
+    {
+      "test": "react",
+      "tool": "tabskim",
+      "ok": true,
+      "content_ok": true,
+      "load": {
+        "ms": 80.4,
+        "cpu_ms": 55.7,
+        "cpu_pct": 69.36,
+        "mb": 53.91,
+        "peak": 53.91,
+        "processes": 5,
+        "renderers": 1
+      },
+      "scan": {
+        "ms": 16.5,
+        "cpu_ms": 16.7,
+        "cpu_pct": 100.82,
+        "mb": 102.39,
+        "peak": 102.39,
+        "processes": 5,
+        "renderers": 1
+      },
+      "idle": {
+        "ms": 3003.7,
+        "cpu_ms": 2.6,
+        "cpu_pct": 0.09,
+        "mb": 101.37,
+        "peak": 102.39,
+        "processes": 5,
+        "renderers": 1
+      },
+      "full": 1334,
+      "interactive": 528,
+      "interaction": true
+    },
+    {
+      "test": "react",
+      "tool": "dormer",
+      "ok": true,
+      "content_ok": true,
+      "load": {
+        "ms": 77.3,
+        "cpu_ms": 50.3,
+        "cpu_pct": 65.0,
+        "mb": 65.46,
+        "peak": 65.46,
+        "processes": 4,
+        "renderers": 1
+      },
+      "scan": {
+        "ms": 9.2,
+        "cpu_ms": 11.8,
+        "cpu_pct": 128.79,
+        "mb": 90.12,
+        "peak": 90.12,
+        "processes": 4,
+        "renderers": 1
+      },
+      "idle": {
+        "ms": 3005.4,
+        "cpu_ms": 88.3,
+        "cpu_pct": 2.94,
+        "mb": 88.95,
+        "peak": 90.12,
+        "processes": 4,
+        "renderers": 1
+      },
+      "full": 11769,
+      "interactive": 11769,
+      "interaction": true
+    }
+  ],
+  "model_trials": [
+    {
+      "test": "invoices",
+      "tool": "dormer",
+      "trial": 1,
+      "ok": true,
+      "success": true,
+      "model": "gpt-6.3-astra",
+      "calls": 1,
+      "input": 1000,
+      "output": 9,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "totalTokens": 1009
+    },
+    {
+      "test": "invoices",
+      "tool": "tabskim",
+      "trial": 1,
+      "ok": true,
+      "success": true,
+      "model": "gpt-6.3-astra",
+      "calls": 1,
+      "input": 490,
+      "output": 9,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "totalTokens": 499
+    },
+    {
+      "test": "invoices",
+      "tool": "agent-browser",
+      "trial": 1,
+      "ok": true,
+      "success": true,
+      "model": "gpt-6.3-astra",
+      "calls": 1,
+      "input": 893,
+      "output": 9,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "totalTokens": 902
+    },
+    {
+      "test": "checkout",
+      "tool": "tabskim",
+      "trial": 1,
+      "ok": true,
+      "success": true,
+      "model": "gpt-6.3-astra",
+      "calls": 5,
+      "input": 3111,
+      "output": 34,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "totalTokens": 3145
+    },
+    {
+      "test": "checkout",
+      "tool": "agent-browser",
+      "trial": 1,
+      "ok": true,
+      "success": true,
+      "model": "gpt-6.3-astra",
+      "calls": 5,
+      "input": 5644,
+      "output": 34,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "totalTokens": 5678
+    },
+    {
+      "test": "checkout",
+      "tool": "dormer",
+      "trial": 1,
+      "ok": true,
+      "success": true,
+      "model": "gpt-6.3-astra",
+      "calls": 5,
+      "input": 76291,
+      "output": 56,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "totalTokens": 76347
+    },
+    {
+      "test": "dashboard",
+      "tool": "tabskim",
+      "trial": 1,
+      "ok": true,
+      "success": true,
+      "model": "gpt-6.3-astra",
+      "calls": 1,
+      "input": 910,
+      "output": 9,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "totalTokens": 919
+    },
+    {
+      "test": "dashboard",
+      "tool": "agent-browser",
+      "trial": 1,
+      "ok": true,
+      "success": true,
+      "model": "gpt-6.3-astra",
+      "calls": 1,
+      "input": 2008,
+      "output": 9,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "totalTokens": 2017
+    },
+    {
+      "test": "catalog",
+      "tool": "agent-browser",
+      "trial": 1,
+      "ok": true,
+      "success": true,
+      "model": "gpt-6.3-astra",
+      "calls": 1,
+      "input": 1665,
+      "output": 6,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "totalTokens": 1671
+    },
+    {
+      "test": "dashboard",
+      "tool": "dormer",
+      "trial": 1,
+      "ok": true,
+      "success": true,
+      "model": "gpt-6.3-astra",
+      "calls": 1,
+      "input": 2056,
+      "output": 9,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "totalTokens": 2065
+    },
+    {
+      "test": "catalog",
+      "tool": "tabskim",
+      "trial": 1,
+      "ok": true,
+      "success": true,
+      "model": "gpt-6.3-astra",
+      "calls": 1,
+      "input": 889,
+      "output": 6,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "totalTokens": 895
+    },
+    {
+      "test": "fares",
+      "tool": "agent-browser",
+      "trial": 1,
+      "ok": true,
+      "success": true,
+      "model": "gpt-6.3-astra",
+      "calls": 1,
+      "input": 4841,
+      "output": 9,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "totalTokens": 4850
+    },
+    {
+      "test": "catalog",
+      "tool": "dormer",
+      "trial": 1,
+      "ok": true,
+      "success": true,
+      "model": "gpt-6.3-astra",
+      "calls": 1,
+      "input": 6486,
+      "output": 6,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "totalTokens": 6492
+    },
+    {
+      "test": "fares",
+      "tool": "tabskim",
+      "trial": 1,
+      "ok": true,
+      "success": true,
+      "model": "gpt-6.3-astra",
+      "calls": 1,
+      "input": 1344,
+      "output": 9,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "totalTokens": 1353
+    },
+    {
+      "test": "tickets",
+      "tool": "agent-browser",
+      "trial": 1,
+      "ok": true,
+      "success": true,
+      "model": "gpt-6.3-astra",
+      "calls": 1,
+      "input": 2874,
+      "output": 9,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "totalTokens": 2883
+    },
+    {
+      "test": "fares",
+      "tool": "dormer",
+      "trial": 1,
+      "ok": true,
+      "success": true,
+      "model": "gpt-6.3-astra",
+      "calls": 1,
+      "input": 4080,
+      "output": 9,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "totalTokens": 4089
+    },
+    {
+      "test": "tickets",
+      "tool": "tabskim",
+      "trial": 1,
+      "ok": true,
+      "success": true,
+      "model": "gpt-6.3-astra",
+      "calls": 1,
+      "input": 948,
+      "output": 9,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "totalTokens": 957
+    },
+    {
+      "test": "tickets",
+      "tool": "dormer",
+      "trial": 1,
+      "ok": true,
+      "success": true,
+      "model": "gpt-6.3-astra",
+      "calls": 1,
+      "input": 2543,
+      "output": 9,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "totalTokens": 2552
+    },
+    {
+      "test": "form",
+      "tool": "agent-browser",
+      "trial": 1,
+      "ok": true,
+      "success": true,
+      "model": "gpt-6.3-astra",
+      "calls": 3,
+      "input": 1377,
+      "output": 20,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "totalTokens": 1397
+    },
+    {
+      "test": "form",
+      "tool": "dormer",
+      "trial": 1,
+      "ok": true,
+      "success": true,
+      "model": "gpt-6.3-astra",
+      "calls": 3,
+      "input": 3724,
+      "output": 31,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "totalTokens": 3755
+    },
+    {
+      "test": "form",
+      "tool": "tabskim",
+      "trial": 1,
+      "ok": true,
+      "success": true,
+      "model": "gpt-6.3-astra",
+      "calls": 3,
+      "input": 1304,
+      "output": 20,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "totalTokens": 1324
+    },
+    {
+      "test": "inventory",
+      "tool": "agent-browser",
+      "trial": 1,
+      "ok": true,
+      "success": true,
+      "model": "gpt-6.3-astra",
+      "calls": 3,
+      "input": 16164,
+      "output": 19,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "totalTokens": 16183
+    },
+    {
+      "test": "inventory",
+      "tool": "tabskim",
+      "trial": 1,
+      "ok": true,
+      "success": true,
+      "model": "gpt-6.3-astra",
+      "calls": 3,
+      "input": 3008,
+      "output": 19,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "totalTokens": 3027
+    },
+    {
+      "test": "inventory",
+      "tool": "dormer",
+      "trial": 1,
+      "ok": true,
+      "success": true,
+      "model": "gpt-6.3-astra",
+      "calls": 3,
+      "input": 41479,
+      "output": 31,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "totalTokens": 41510
+    }
+  ]
+}
