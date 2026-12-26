@@ -201,23 +201,28 @@ Apple M4 Pro, macOS 27.2.1, agent-browser 0.45.1 with headless Chrome for Testin
 
 Both tools completed all eight agent tasks.
 
-**On real websites the savings depend on the page.** Heavy pages need a lot of memory in any browser:
+### Real websites
 
-| Page | Memory: Tabkite / agent-browser | Page snapshot tokens: Tabkite / agent-browser |
-| --- | ---: | ---: |
-| Hacker News | 87 / 371 MB | 2,426 / 7,380 |
-| Wikipedia article | 235 / 598 MB | 50,006 / 109,580 |
-| react.dev | 272 / 483 MB | 4,275 / 12,659 |
-| GitHub repository | 284 / 530 MB | 4,298 / 13,187 |
-| Amazon product | 578 / 917 MB | 9,901 / 20,169 |
+Each cell shows **Tabkite / agent-browser**.
+
+| Page | CPU to open | CPU to read | Memory | Snapshot tokens |
+| --- | ---: | ---: | ---: | ---: |
+| Hacker News | 159 / 396 ms | 21 / 76 ms | 87 / 372 MB | 2,406 / 7,365 |
+| Wikipedia article | 692 / 744 ms | 100 / 854 ms | 219 / 600 MB | 50,006 / 109,580 |
+| react.dev | 746 / 887 ms | 32 / 233 ms | 272 / 477 MB | 4,275 / 12,659 |
+| GitHub repository | 1,076 / 1,129 ms | 40 / 144 ms | 287 / 554 MB | 4,298 / 13,187 |
+| Amazon product | 5,011 / 4,327 ms | 52 / 290 ms | 547 / 946 MB | 9,900 / 20,168 |
+
+**Opening a page costs about the same CPU in both.** Across the five sites it was 7.7 s for Tabkite and 7.5 s for agent-browser, and Tabkite used 16% more on Amazon. The CPU savings come after that: reading the five pages took **6.5× less**, and the ten snapshot-and-click steps on our local test page took 2× less. The longer an agent works on a page, the more it saves.
 
 <details>
 <summary>How these were measured</summary>
 
 - **Memory and CPU:** a local page with 60 cards, fresh sessions at 1280×720. Values are medians of three samples and include every helper process. CPU time is user plus system time, including the CLI calls. [Raw data](bench/dashboard-2026-12-26.json).
 - **Model tokens:** GPT-6.3 Astra, one run of [eight synthetic tasks](bench/model.py) with 16 model calls per tool. Totals are reported by the provider and include input, cached input and output. They are not a price comparison. [Raw data](bench/results-2026-12-26-final.json).
-- **Real websites and MCP definitions:** one visit per page, counted with the `o200k_base` tokenizer. The tools format pages differently, so their snapshots don't contain identical text. Same raw data file as the model run.
-- The model and website runs used the project's earlier name, `tabskim`, and an earlier version of the idle patch.
+- **Real websites:** medians of three visits per page. "Read" is one full snapshot plus one controls-only snapshot. Tokens are counted for the full snapshot with the `o200k_base` tokenizer. The tools format pages differently, so their snapshots don't contain identical text. [Raw data](bench/sites-2026-12-26.json).
+- **MCP definitions:** the `tools/list` response in compact JSON, counted with `o200k_base`.
+- The model run used the project's earlier name, `tabskim`, and an earlier version of the idle patch.
 
 Rerun the local measurements with [`bench/run.py`](bench/run.py). The model benchmark is optional and can cost money.
 
