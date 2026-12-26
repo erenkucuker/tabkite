@@ -42,7 +42,8 @@ for p in crates:
     files = sorted(
         f
         for f in root.iterdir()
-        if f.is_file() and re.match(r"(?i)(licen[cs]e|copying|notice|unlicense)", f.name)
+        if f.is_file()
+        and re.match(r"(?i)(licen[cs]e|copying|notice|unlicense)", f.name)
     )
     if not files:
         print(f"note: {label} ships no license file", file=sys.stderr)
