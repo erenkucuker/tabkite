@@ -1,6 +1,6 @@
 #!/bin/sh
 # curl -fsSL https://raw.githubusercontent.com/erenkucuker/tabkite/main/scripts/install.sh | sh
-# TABKITE_VERSION=v0.1.0 picks a release. TABKITE_INSTALL_DIR defaults to ~/.local/bin.
+# TABKITE_VERSION=v0.2.0 picks a release. TABKITE_INSTALL_DIR defaults to ~/.local/bin.
 set -eu
 
 main() {

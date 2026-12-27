@@ -20,6 +20,9 @@ git clone -q --depth=1 --branch v2.0.0-preview.1 https://github.com/danielwh2/do
 cd "$work/dormer"
 [ "$(git rev-parse HEAD)" = 209382774cfc5d43b5ce33c20495cd19cf5f452e ] || { echo 'Unexpected Dormer revision' >&2; exit 1; }
 git apply "$scripts/dormer-idle.patch"
+git apply "$scripts/dormer-options.patch"
+# Embed the document-start hook, so moving the helper needs no other files.
+xxd -i -n tabkite_motion "$scripts/reduced-motion.js" > runtime/native/tabkite-motion.h
 # Upstream's strip command reads the archive from this exact directory.
 CARGO_TARGET_DIR="$PWD/engine/target" make kernel
 mkdir -p build

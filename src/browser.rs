@@ -8,17 +8,102 @@ use crate::{
 };
 use serde_json::{Value, json};
 use std::{
-    env,
+    env, fmt,
     io::{BufReader, Write},
     os::unix::process::CommandExt,
     path::PathBuf,
     process::{Child, ChildStdout, Command, Stdio},
 };
 
+// Fixed when a session starts: the CLI daemon's first request, or MCP startup.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Options {
+    reduced_motion: bool,
+    no_images: bool,
+    no_video: bool,
+    scale: bool,
+    system_drawing: bool,
+    background_tabs: bool,
+}
+
+impl Options {
+    /// Consumes one session option at the front of `args`; returns how many tokens it used.
+    pub(crate) fn take(&mut self, args: &[String]) -> Result<usize> {
+        match args.first().map(String::as_str) {
+            Some("--lite") => {
+                self.reduced_motion = true;
+                self.no_images = true;
+                self.no_video = true;
+            }
+            Some("--reduced-motion") => self.reduced_motion = true,
+            Some("--no-images") => self.no_images = true,
+            Some("--no-video") => self.no_video = true,
+            Some("--system-drawing") => self.system_drawing = true,
+            Some("--background-tabs") => self.background_tabs = true,
+            Some("--scale") => {
+                if args.get(1).is_none_or(|v| v != "1") {
+                    return Err("expected --scale 1 (native scale is the default)".into());
+                }
+                self.scale = true;
+                return Ok(2);
+            }
+            _ => return Ok(0),
+        }
+        Ok(1)
+    }
+
+    /// Canonical flags, in a form `take` accepts back.
+    pub(crate) fn flags(self) -> impl Iterator<Item = &'static str> {
+        [
+            (self.reduced_motion, "--reduced-motion"),
+            (self.no_images, "--no-images"),
+            (self.no_video, "--no-video"),
+            (self.scale, "--scale"),
+            (self.scale, "1"),
+            (self.system_drawing, "--system-drawing"),
+            (self.background_tabs, "--background-tabs"),
+        ]
+        .into_iter()
+        .filter_map(|(on, flag)| on.then_some(flag))
+    }
+
+    // Every option except system drawing needs a native helper that reports it applied them.
+    fn native(self) -> bool {
+        Self {
+            system_drawing: false,
+            ..self
+        } != Self::default()
+    }
+}
+
+impl fmt::Display for Options {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        let lite = self.reduced_motion && self.no_images && self.no_video;
+        let rest = Self {
+            reduced_motion: self.reduced_motion && !lite,
+            no_images: self.no_images && !lite,
+            no_video: self.no_video && !lite,
+            ..*self
+        };
+        let flags: Vec<_> = lite
+            .then_some("--lite")
+            .into_iter()
+            .chain(rest.flags())
+            .collect();
+        if flags.is_empty() {
+            f.write_str("no session options")
+        } else {
+            f.write_str(&flags.join(" "))
+        }
+    }
+}
+
 struct Dormer {
     child: Child,
     replies: BufReader<ChildStdout>,
     logs: environment::Logs,
+    // Most recently promoted tab: the foreground window when background tabs are on.
+    front: String,
 }
 
 impl Dormer {
@@ -33,8 +118,25 @@ impl Dormer {
         Ok("dormer".into())
     }
 
-    fn start() -> Result<Self> {
+    fn start(options: Options) -> Result<Self> {
         let mut command = Command::new(Self::executable()?);
+        // Options come only from the session contract, never from an inherited environment.
+        for (on, key) in [
+            (options.no_images, "TABKITE_NO_IMAGES"),
+            (options.no_video, "TABKITE_NO_VIDEO"),
+            (options.reduced_motion, "TABKITE_REDUCED_MOTION"),
+            (options.scale, "TABKITE_SCALE"),
+            (options.background_tabs, "TABKITE_BACKGROUND_TABS"),
+        ] {
+            if on {
+                command.env(key, "1");
+            } else {
+                command.env_remove(key);
+            }
+        }
+        if options.system_drawing {
+            command.env("DORMER_SYSTEM_DRAWING", "1");
+        }
         // SAFETY: umask is async-signal-safe. Restrict screenshots and temporary
         // files from creation, without changing the CLI/MCP host's own umask.
         unsafe {
@@ -54,6 +156,7 @@ impl Dormer {
             child,
             replies,
             logs: Default::default(),
+            front: String::new(),
         })
     }
 
@@ -71,6 +174,11 @@ impl Dormer {
         let reply: Value = serde_json::from_str(&line)?;
         if let Some(error) = reply["error"].as_str() {
             return Err(error.into());
+        }
+        // Mirrors the native helper: every operation except these promotes its window.
+        if !matches!(op, "status" | "close" | "events") && self.front != tab {
+            self.front.clear();
+            self.front.push_str(tab);
         }
         Ok(reply)
     }
@@ -184,6 +292,7 @@ struct Tab {
 #[derive(Default)]
 pub struct Browser {
     engine: Option<Dormer>,
+    options: Options,
     restrict_files: bool,
     tabs: Vec<Tab>,
     active: usize,
@@ -192,15 +301,45 @@ pub struct Browser {
 }
 
 impl Browser {
-    pub(crate) fn mcp(allow_files: bool) -> Self {
+    pub(crate) fn mcp(allow_files: bool, options: Options) -> Self {
         Self {
             restrict_files: !allow_files,
+            options,
             ..Self::default()
         }
     }
 
     pub fn is_empty(&self) -> bool {
         self.tabs.is_empty()
+    }
+
+    /// A new session takes the request's options; a live one rejects an explicit, different set.
+    pub(crate) fn configure(&mut self, options: Options, explicit: bool) -> Result<()> {
+        if self.is_empty() {
+            self.options = options;
+        } else if explicit && options != self.options {
+            return Err(format!(
+                "this session runs with {}; close it before using {options}",
+                self.options
+            )
+            .into());
+        }
+        Ok(())
+    }
+
+    // Native background tabs only promote a window that receives an operation.
+    // Evaluating `true` is a side-effect-free operation on the default tab.
+    fn promote(&mut self) -> Result<()> {
+        if self.options.background_tabs
+            && let Some(tab) = self.tabs.get(self.active)
+        {
+            self.engine.as_mut().unwrap().call(
+                &tab.id,
+                "evaluate",
+                json!({"expression":"true"}),
+            )?;
+        }
+        Ok(())
     }
 
     pub fn execute(&mut self, argv: &[String]) -> Result<String> {
@@ -244,7 +383,7 @@ impl Browser {
             return Err("tN is reserved for tab IDs".into());
         }
         if self.engine.is_none() {
-            self.engine = Some(Dormer::start()?);
+            self.engine = Some(Dormer::start(self.options)?);
         }
         let d = self.engine.as_mut().unwrap();
         if let Some(i) = index {
@@ -270,6 +409,17 @@ impl Browser {
             settings["lockOrigin"] = true.into();
         }
         let status = d.call(&id, "open", settings)?;
+        if self.options.native() && status["tabkiteOptions"] != true {
+            let _ = d.call(&id, "close", json!({}));
+            if self.tabs.is_empty() {
+                self.engine = None;
+            }
+            return Err(format!(
+                "this Dormer helper cannot apply {}; rebuild and reinstall tabkite-dormer, or start the session without them",
+                self.options
+            )
+            .into());
+        }
         self.tabs.push(Tab {
             id,
             label: label.map(str::to_owned),
@@ -281,6 +431,7 @@ impl Browser {
     fn close_tab(&mut self, i: usize) -> Result<String> {
         let tab = &self.tabs[i].id;
         let d = self.engine.as_mut().unwrap();
+        let foreground = d.front == *tab;
         d.call(tab, "close", json!({}))?;
         d.logs.remove(tab);
         self.tabs.remove(i);
@@ -289,6 +440,12 @@ impl Browser {
         }
         if self.is_empty() {
             self.engine = None;
+        } else if foreground && let Err(err) = self.promote() {
+            // Never report the close itself as failed: a retry would close another tab.
+            return Ok(format!(
+                "closed; could not foreground {}: {err}",
+                self.tabs[self.active].id
+            ));
         }
         Ok("closed".into())
     }
@@ -339,6 +496,7 @@ impl Browser {
             }
             Some(name) if args.len() == 1 => {
                 self.active = self.index(Some(name)).ok_or("unknown tab")?;
+                self.promote()?;
                 Ok(self.tabs[self.active].id.clone())
             }
             _ => Err("tab [list|new [--label NAME] [URL]|close [NAME]|NAME]".into()),

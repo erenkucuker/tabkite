@@ -1,0 +1,115 @@
+--- a/runtime/native/web.m
++++ b/runtime/native/web.m
+@@ -1,13 +1,30 @@
+ #import "tab.h"
+ #import <QuartzCore/QuartzCore.h>
+ #import <IOSurface/IOSurface.h>
++#import "tabkite-motion.h"
+ 
++// Optional WebKit SPI. Never change the display scale for ordinary sessions.
++@interface WKWebView (TabkiteScale)
++- (void)_setOverrideDeviceScaleFactor:(CGFloat)scale;
++@end
++
+ void Append(NSMutableArray *events, id entry) {
+     if (events.count >= 200) [events removeObjectAtIndex:0];
+     [events addObject:entry];
+ }
+ 
+ static NSMutableDictionary<NSString *,DMRTab *> *tabs;
++
++// A transparent ordered window still drives WebKit rendering. Keep just the
++// last page in use ordered, without moving the user's key window.
++static void ActivateTab(DMRTab *tab) {
++    if (!tab.offscreen || !getenv("TABKITE_BACKGROUND_TABS")) return;
++    static __weak DMRTab *foreground;
++    if (foreground == tab) return;
++    [foreground.window orderOut:nil];
++    if (!tab.window.visible) [tab.window orderBack:nil];
++    foreground = tab;
++}
+ // Reservations live on the main thread so pending opens and forks count too.
+ static NSMutableSet<NSString *> *sceneTabs;
+ // The borrowed WKWebView ABI remains separate. Scene draws only when requested
+@@ -183,6 +200,11 @@
+     if (tab.local) [controller addScriptMessageHandler:tab name:@"native"];
+     [controller addScriptMessageHandler:tab name:@"diagnostics"];
+     [controller addUserScript:[[WKUserScript alloc] initWithSource:hook injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES]];
++    if (getenv("TABKITE_REDUCED_MOTION")) {
++        NSString *source = Text(tabkite_motion, sizeof tabkite_motion);
++        [controller addUserScript:[[WKUserScript alloc] initWithSource:source
++            injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:NO]];
++    }
+     tab.web = [[WKWebView alloc] initWithFrame:rect configuration:config];
+     tab.web.navigationDelegate = tab;
+     tab.web.UIDelegate = tab;
+@@ -251,6 +273,8 @@
+     [NSApplication sharedApplication];
+     if (Streaming()) [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+     WKWebViewConfiguration *config = [WKWebViewConfiguration new];
++    if (getenv("TABKITE_SCALE") && ![WKWebView instancesRespondToSelector:@selector(_setOverrideDeviceScaleFactor:)])
++        return done(Failure(@"This WebKit version does not support --scale 1"));
+     config.preferences.javaScriptCanOpenWindowsAutomatically = NO;
+     config.websiteDataStore = store;
+     DMRTab *tab = NewTab(key);
+@@ -289,22 +313,45 @@
+         if ([args[@"safari"] boolValue]) tab.web.customUserAgent = @"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
+         BOOL offscreen = [args[@"offscreen"] boolValue];
+         if (offscreen || [args[@"open"] boolValue]) Present(tab,offscreen);
++        if (getenv("TABKITE_SCALE")) [tab.web _setOverrideDeviceScaleFactor:1.0];
+         [tab navigate:@"preview_open" url:url timeout:timeout done:^(Object status) {
+-            if (status[@"error"]) [tab dispose];
+-            done(status);
++            if (status[@"error"]) { [tab dispose]; return done(status); }
++            ActivateTab(tab);
++            NSMutableDictionary *reply = status.mutableCopy;
++            reply[@"tabkiteOptions"] = @YES;
++            done(reply);
+         }];
+     };
+-    if (![args[@"blockAssets"] boolValue]) return start(@{});
++    BOOL all = [args[@"blockAssets"] boolValue];
++    NSMutableArray *types = [NSMutableArray array];
++    if (all || getenv("TABKITE_NO_IMAGES")) [types addObject:@"image"];
++    if (all || getenv("TABKITE_NO_VIDEO")) [types addObject:@"media"];
++    if (!types.count) return start(@{});
++    if (all) [types addObject:@"font"];
++    // One worker has a fixed session policy. Reuse compiled rules for new tabs.
++    static WKContentRuleList *assets, *session;
++    WKContentRuleList *cached = all ? assets : session;
++    if (cached) {
++        [config.userContentController addContentRuleList:cached];
++        return start(@{});
++    }
+     Reply compiled = Deadline(timeout,start);
+     NSMutableArray *rules = [NSMutableArray array];
+     Object block = @{@"type":@"block"};
+-    [rules addObject:@{@"trigger":@{@"url-filter":@".*",@"resource-type":@[@"media",@"font",@"image"]},@"action":block}];
+-    for (NSString *filter in @[@"doubleclick",@"google-analytics",@"/ads/",@"/tracker/"]) {
+-        [rules addObject:@{@"trigger":@{@"url-filter":filter},@"action":block}];
++    [rules addObject:@{@"trigger":@{@"url-filter":@".*",@"resource-type":types},@"action":block}];
++    if (all) {
++        for (NSString *filter in @[@"doubleclick",@"google-analytics",@"/ads/",@"/tracker/"]) {
++            [rules addObject:@{@"trigger":@{@"url-filter":filter},@"action":block}];
++        }
+     }
+     NSString *json = [[NSString alloc] initWithData:[NSJSONSerialization dataWithJSONObject:rules options:0 error:nil] encoding:NSUTF8StringEncoding];
+-    [WKContentRuleListStore.defaultStore compileContentRuleListForIdentifier:@"dormer.assets.v2" encodedContentRuleList:json completionHandler:^(WKContentRuleList *list, NSError *error) {
++    WKContentRuleListStore *ruleStore = WKContentRuleListStore.defaultStore;
++    NSString *identifier = [@"tabkite." stringByAppendingString:NSUUID.UUID.UUIDString];
++    [ruleStore compileContentRuleListForIdentifier:identifier encodedContentRuleList:json completionHandler:^(WKContentRuleList *list, NSError *error) {
+         if (!list) return compiled(Failure(error.localizedDescription));
++        [ruleStore removeContentRuleListForIdentifier:identifier completionHandler:^(NSError *ignored) { (void)ignored; }];
++        if (all) assets = list;
++        else session = list;
+         [config.userContentController addContentRuleList:list];
+         compiled(@{});
+     }];
+@@ -326,6 +373,7 @@
+         [tab.events removeAllObjects];
+         return done(@{@"events":events});
+     }
++    ActivateTab(tab);
+     if ([@[@"preview_navigate",@"preview_back",@"preview_forward",@"preview_reload"] containsObject:name]) {
+         NSURL *url = args[@"url"] ? [NSURL URLWithString:args[@"url"]] : nil;
+         return [tab navigate:name url:url timeout:timeout done:done];

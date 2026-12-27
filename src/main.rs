@@ -4,7 +4,7 @@ mod browser;
 mod mcp;
 mod view;
 
-use browser::Browser;
+use browser::{Browser, Options};
 use std::env;
 use std::fs::{self, DirBuilder, File};
 use std::io::{self, BufRead, BufReader, IsTerminal, Read, Write};
@@ -19,7 +19,7 @@ use std::time::Duration;
 
 type Result<T, E = Box<dyn std::error::Error>> = std::result::Result<T, E>;
 const MAX_REQUEST: usize = 1024 * 1024;
-const HELP: &str = "tabkite [--session NAME] [--tab NAME] COMMAND
+const HELP: &str = "tabkite [--session NAME] [SESSION OPTIONS] [--tab NAME] COMMAND
   open [URL] [--upload-root DIR] | back | forward | reload | pushstate URL
   tab [list|new [--label NAME] [URL]|tN|NAME|close [tN|NAME]]
   snapshot [-i] [-c] [-s CSS] [-d N] [--delta]   Controls only: -i
@@ -31,9 +31,16 @@ const HELP: &str = "tabkite [--session NAME] [--tab NAME] COMMAND
     Use CSS or @eN. Append --observe to an action for changed lines.
   screenshot [PATH] | set viewport WIDTH HEIGHT | console | errors | network requests
   cookies | storage local|session | batch [--bail] [--json] [--omit-command] [--last] CMD...
+    Save round trips: chain steps in one batch --bail; read several values in one eval.
   close                              Close session, or just the named --tab
-  mcp [--allow-files]                Serve a private stdio MCP session
+  mcp [--allow-files] [SESSION OPTIONS]  Serve a private stdio MCP session
     --allow-files enables --upload-root and explicit screenshot paths in MCP.
+SESSION OPTIONS apply when a WebKit session or MCP server starts, before or after --session:
+  --lite                 Same as --reduced-motion --no-images --no-video
+  --reduced-motion | --no-images | --no-video | --system-drawing
+  --scale 1              Render at 1x instead of the display's native scale
+  --background-tabs      Hide inactive windows; the last used tab stays in front
+  A live session keeps its options and rejects a different explicit set.
 WebKit is the default. Use eval --stdin or pipe JSON string arrays to batch.
 WebKit requests are limited to 1 MiB. Sessions expire after five idle minutes.
 Set TABKITE_DORMER to override the bundled tabkite-dormer or system dormer.
@@ -105,37 +112,68 @@ fn read_frame(reader: &mut impl BufRead, limit: usize) -> Result<Option<String>>
 
 fn run() -> Result<()> {
     let mut argv = backend::arguments()?;
-    match argv.first().map(String::as_str) {
+    // Session options and --session come first, in any order.
+    let mut session = None;
+    let mut options = Options::default();
+    let mut start = 0;
+    loop {
+        if let (Some(name), _) = option(&argv[start..], "--session")? {
+            if session.replace(name.to_owned()).is_some() {
+                return Err("expected one --session".into());
+            }
+            start += 2;
+            continue;
+        }
+        match options.take(&argv[start..])? {
+            0 => break,
+            used => start += used,
+        }
+    }
+    match argv.get(start).map(String::as_str) {
+        None if start > 0 => return Err("expected a command".into()),
         None | Some("help" | "--help" | "-h") => {
             println!("{HELP}");
             return Ok(());
         }
-        Some("mcp") => match &argv[1..] {
-            [] => return mcp::serve(false),
-            [flag] if flag == "--allow-files" => return mcp::serve(true),
-            _ => {
-                return Err(
-                    "use tabkite --backend agent-browser mcp for upstream MCP options".into(),
-                );
+        Some("mcp") => {
+            if session.is_some() {
+                return Err("MCP serves one private session; omit --session".into());
             }
-        },
-        Some("--version" | "-V") => {
+            let mut allow_files = false;
+            let mut rest = &argv[start + 1..];
+            while let Some(flag) = rest.first() {
+                let used = if flag == "--allow-files" {
+                    allow_files = true;
+                    1
+                } else {
+                    options.take(rest)?
+                };
+                if used == 0 {
+                    return Err(
+                        "use tabkite --backend agent-browser mcp for upstream MCP options".into(),
+                    );
+                }
+                rest = &rest[used..];
+            }
+            return mcp::serve(allow_files, options);
+        }
+        Some("--version" | "-V") if start == 0 => {
             println!("tabkite {}", env!("CARGO_PKG_VERSION"));
             return Ok(());
         }
-        Some("_serve") => return serve(),
+        Some("_serve") if start == 0 => return serve(),
         _ => {}
     }
-    let (session, _) = option(&argv, "--session")?;
-    let session = session.map(str::to_owned);
-    if session.is_some() {
-        argv.drain(..2);
-    }
+    let explicit = options != Options::default();
+    argv.drain(..start);
     let mut args = argv;
     let mut cmd = args.as_mut_slice();
     if cmd.first().is_some_and(|s| s == "--tab") {
         option(cmd, "--tab")?;
         cmd = &mut cmd[2..];
+        if Options::default().take(cmd)? > 0 {
+            return Err("put session options before --tab".into());
+        }
     }
     match cmd.first().map(String::as_str) {
         Some("eval")
@@ -149,6 +187,16 @@ fn run() -> Result<()> {
             return Ok(());
         }
         _ => normalize_paths(cmd)?,
+    }
+    let (_, command) = option(&args, "--tab")?;
+    let starts = matches!(
+        command.first().map(String::as_str),
+        Some("open" | "goto" | "navigate" | "batch" | "read")
+    ) || (command.first().is_some_and(|s| s == "tab")
+        && command.get(1).is_some_and(|s| s == "new"));
+    // The daemon strips these again. Without them, a live session keeps its options.
+    if explicit {
+        args.splice(0..0, options.flags().map(str::to_owned));
     }
     // JSON escaping and path resolution can expand an otherwise valid stdin request.
     let mut request = serde_json::to_vec(&args)?;
@@ -171,7 +219,6 @@ fn run() -> Result<()> {
         .open(dir.join(format!("{key}.lock")))?;
     lock.lock()?;
     let path = dir.join(format!("{key}.sock"));
-    let (_, command) = option(&args, "--tab")?;
     let mut socket = match UnixStream::connect(&path) {
         Ok(s) => s,
         Err(e)
@@ -180,12 +227,7 @@ fn run() -> Result<()> {
                 io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
             ) =>
         {
-            if !matches!(
-                command.first().map(String::as_str),
-                Some("open" | "goto" | "navigate" | "batch" | "read")
-            ) && !(command.first().is_some_and(|s| s == "tab")
-                && command.get(1).is_some_and(|s| s == "new"))
-            {
+            if !starts {
                 return Err("no WebKit session; use open URL first, or --backend agent-browser for the full CLI".into());
             }
             if e.kind() == io::ErrorKind::ConnectionRefused {
@@ -301,7 +343,16 @@ fn serve() -> Result<()> {
                 .filter(|s| s.ends_with('\n'))
                 .ok_or("incomplete session request")?;
             let args = serde_json::from_str::<Vec<String>>(&line)?;
-            browser.execute(&args)
+            let mut options = Options::default();
+            let mut start = 0;
+            loop {
+                match options.take(&args[start..])? {
+                    0 => break,
+                    used => start += used,
+                }
+            }
+            browser.configure(options, start > 0)?;
+            browser.execute(&args[start..])
         });
         let stop = browser.is_empty();
         if stop {
