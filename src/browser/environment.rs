@@ -13,6 +13,7 @@ pub(super) const COMMANDS: &[&str] = &[
     "storage",
     "set",
     "screenshot",
+    "events",
     "console",
     "errors",
     "network",
@@ -44,6 +45,13 @@ pub(super) fn run(d: &mut Dormer, tab: &str, op: &str, args: &[String]) -> Resul
             Ok("OK".into())
         }
         "screenshot" => screenshot(d, tab, args),
+        "events" if args.is_empty() => {
+            let reply = d.call(tab, "events", json!({}))?;
+            Ok(serde_json::to_string(
+                reply["events"].as_array().ok_or("missing WebKit events")?,
+            )?)
+        }
+        "events" => Err("events takes no arguments".into()),
         "cookies" => cookies(d, tab, args),
         "console" | "errors" | "network" => trace(d, tab, op, args),
         "storage" | "pushstate" => script(d, tab, op, args).map(display),
@@ -63,21 +71,74 @@ fn script(d: &mut Dormer, tab: &str, op: &str, args: &[String]) -> Result<Value>
     d.eval(tab, &format!("({js})({}, {})", json!(op), json!(args)))
 }
 
+#[derive(Default)]
+struct Screenshot {
+    path: Option<usize>,
+    full_page: bool,
+    clip: Option<[f64; 4]>,
+}
+
+fn screenshot_options(mut args: &[String]) -> Result<Screenshot> {
+    let mut options = Screenshot::default();
+    let count = args.len();
+    while let Some((flag, rest)) = args.split_first() {
+        match flag.as_str() {
+            "--full-page" if !options.full_page => options.full_page = true,
+            "--clip" if options.clip.is_none() && rest.len() >= 4 => {
+                let mut clip = [0.0_f64; 4];
+                for (n, arg) in clip.iter_mut().zip(rest) {
+                    *n = arg.parse()?;
+                    if !n.is_finite() || *n < 0.0 {
+                        return Err("expected nonnegative finite screenshot coordinates".into());
+                    }
+                }
+                if clip[2] == 0.0 || clip[3] == 0.0 {
+                    return Err("expected positive screenshot width and height".into());
+                }
+                options.clip = Some(clip);
+                args = &rest[4..];
+                continue;
+            }
+            "--" if rest.len() == 1 && !rest[0].is_empty() => options.path = Some(count - 1),
+            path if rest.is_empty() && !path.is_empty() && !path.starts_with('-') => {
+                options.path = Some(count - 1)
+            }
+            _ => return Err("screenshot [--full-page] [--clip X Y W H] [--] [PATH]".into()),
+        }
+        if options.path.is_some() {
+            break;
+        }
+        args = rest;
+    }
+    Ok(options)
+}
+
+// CLI path normalization and MCP policy must use the same grammar as capture.
+pub(crate) fn screenshot_path_index(args: &[String]) -> Option<usize> {
+    screenshot_options(args).ok()?.path
+}
+
 fn screenshot(d: &mut Dormer, tab: &str, args: &[String]) -> Result<String> {
-    let path = match args {
-        [] => {
+    let options = screenshot_options(args)?;
+    let path = match options.path {
+        Some(i) => std::path::absolute(&args[i])?,
+        None => {
             // Dormer writes exclusively but with the process umask. Keep automatic captures private.
             let id = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
             let dir = env::temp_dir().join(format!("tabkite-{}-{id}", std::process::id()));
             fs::DirBuilder::new().mode(0o700).create(&dir)?;
             dir.join("screenshot.png")
         }
-        [path] if !path.starts_with('-') && !path.is_empty() => std::path::absolute(path)?,
-        [dash, path] if dash == "--" && !path.is_empty() => std::path::absolute(path)?,
-        _ => return Err("WebKit supports screenshot [--] [PATH] (viewport PNG only)".into()),
     };
-    let capture = d.call(tab, "capture", json!({"output":path}));
-    if capture.is_err() && args.is_empty() {
+    let mut params = json!({"output":path});
+    if options.full_page {
+        params["fullPage"] = true.into();
+    }
+    if let Some(clip) = options.clip {
+        params["clip"] = json!(clip);
+    }
+    let capture = d.call(tab, "capture", params);
+    if capture.is_err() && options.path.is_none() {
         let _ = fs::remove_dir(path.parent().unwrap());
     }
     let output = capture?;

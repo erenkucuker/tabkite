@@ -21,6 +21,15 @@ cd "$work/dormer"
 [ "$(git rev-parse HEAD)" = 209382774cfc5d43b5ce33c20495cd19cf5f452e ] || { echo 'Unexpected Dormer revision' >&2; exit 1; }
 git apply "$scripts/dormer-idle.patch"
 git apply "$scripts/dormer-options.patch"
+git apply "$scripts/dormer-core.patch"
+git apply "$scripts/dormer-worker.patch"
+git apply "$scripts/dormer-network.patch"
+git apply "$scripts/dormer-events.patch"
+git apply "$scripts/dormer-focus.patch"
+git apply "$scripts/dormer-lifetime.patch"
+git apply "$scripts/dormer-input.patch"
+cp "$scripts/ephemeral-store.h" runtime/native/
+xxd -i -n tabkite_selectors "$scripts/../src/browser/selectors.js" > runtime/native/tabkite-selectors.h
 # Embed the document-start hook, so moving the helper needs no other files.
 xxd -i -n tabkite_motion "$scripts/reduced-motion.js" > runtime/native/tabkite-motion.h
 # Upstream's strip command reads the archive from this exact directory.

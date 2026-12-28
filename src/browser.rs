@@ -2,6 +2,8 @@ mod environment;
 mod inspect;
 mod interact;
 
+pub(crate) use environment::screenshot_path_index;
+
 use crate::{
     Result, option,
     view::{Filter, View},
@@ -294,6 +296,7 @@ pub struct Browser {
     engine: Option<Dormer>,
     options: Options,
     restrict_files: bool,
+    restrict_proxy: bool,
     tabs: Vec<Tab>,
     active: usize,
     last_tab: u64,
@@ -301,9 +304,10 @@ pub struct Browser {
 }
 
 impl Browser {
-    pub(crate) fn mcp(allow_files: bool, options: Options) -> Self {
+    pub(crate) fn mcp(allow_files: bool, allow_proxy: bool, options: Options) -> Self {
         Self {
             restrict_files: !allow_files,
+            restrict_proxy: !allow_proxy,
             options,
             ..Self::default()
         }
@@ -368,7 +372,14 @@ impl Browser {
         label: Option<&str>,
         url: &str,
         root: Option<&str>,
+        proxy: Option<u16>,
     ) -> Result<String> {
+        if proxy.is_some() && self.restrict_proxy {
+            return Err("HTTP proxy requires starting tabkite mcp --allow-proxy".into());
+        }
+        if proxy.is_some() && index.is_some() {
+            return Err("--http-proxy-port requires a new tab".into());
+        }
         if root.is_some() && self.restrict_files {
             return Err("upload roots require starting tabkite mcp --allow-files".into());
         }
@@ -407,6 +418,9 @@ impl Browser {
             }
             settings["uploadRoot"] = root.into();
             settings["lockOrigin"] = true.into();
+        }
+        if let Some(port) = proxy {
+            settings["httpProxyPort"] = port.into();
         }
         let status = d.call(&id, "open", settings)?;
         if self.options.native() && status["tabkiteOptions"] != true {
@@ -484,6 +498,7 @@ impl Browser {
                     label,
                     rest.first().map(String::as_str).unwrap_or("about:blank"),
                     None,
+                    None,
                 )?;
                 self.active = self.tabs.len() - 1;
                 Ok(self.tabs[self.active].id.clone())
@@ -506,7 +521,7 @@ impl Browser {
     pub(crate) fn command(&mut self, named: Option<&str>, cmd: &[String]) -> Result<String> {
         let (op, mut args) = cmd.split_first().ok_or("expected command")?;
         let op = op.as_str();
-        if op == "screenshot" && !args.is_empty() && self.restrict_files {
+        if op == "screenshot" && self.restrict_files && screenshot_path_index(args).is_some() {
             return Err(
                 "explicit screenshot paths require starting tabkite mcp --allow-files".into(),
             );
@@ -515,6 +530,26 @@ impl Browser {
             return self.tab(args);
         }
         let index = self.index(named);
+        if op == "reset" && named.is_none() && args.is_empty() {
+            // Keep only the helper. Each subsequent open gets a new nonpersistent
+            // WKWebsiteDataStore, web view, controller, and monotonically new tab ID.
+            let mut engine = self.engine.take();
+            self.active = 0;
+            let tabs = std::mem::take(&mut self.tabs);
+            if let Some(d) = &mut engine {
+                for tab in tabs {
+                    // Drop the entire worker on an ambiguous or failed close.
+                    let reply = d.call(&tab.id, "close", json!({}))?;
+                    if reply["closed"] != tab.id {
+                        return Err("WebKit did not confirm tab disposal".into());
+                    }
+                }
+                d.logs.clear();
+                d.front.clear();
+            }
+            self.engine = engine;
+            return Ok("reset".into());
+        }
         if matches!(op, "close" | "quit" | "exit") && args.is_empty() {
             if named.is_some() {
                 return self.close_tab(index.ok_or("unknown tab")?);
@@ -525,20 +560,38 @@ impl Browser {
             return Ok("closed".into());
         }
         if matches!(op, "open" | "goto" | "navigate") {
-            let (url, root) = match args {
-                [] => ("about:blank", None),
-                [url] => (url.as_str(), None),
-                [url, flag, path] if flag == "--upload-root" => (url.as_str(), Some(path.as_str())),
-                [flag, path, url] if flag == "--upload-root" => (url.as_str(), Some(path.as_str())),
-                _ => return Err("open [URL] [--upload-root DIRECTORY]".into()),
-            };
-            return self.open(index, named.filter(|_| index.is_none()), url, root);
+            let (mut url, mut root, mut proxy) = (None, None, None);
+            let mut items = args.iter().map(String::as_str);
+            while let Some(item) = items.next() {
+                match item {
+                    "--upload-root" if root.is_none() => {
+                        root = Some(items.next().ok_or("expected upload directory")?);
+                    }
+                    "--http-proxy-port" if proxy.is_none() => {
+                        let port = items.next().and_then(|s| s.parse::<u16>().ok());
+                        proxy = Some(port.filter(|p| *p > 0).ok_or("expected port 1-65535")?);
+                    }
+                    s if !s.starts_with('-') && url.is_none() => url = Some(s),
+                    _ => {
+                        return Err(
+                            "open [URL] [--upload-root DIR] [--http-proxy-port PORT]".into()
+                        );
+                    }
+                }
+            }
+            return self.open(
+                index,
+                named.filter(|_| index.is_none()),
+                url.unwrap_or("about:blank"),
+                root,
+                proxy,
+            );
         }
         if op == "read"
             && let Some((url, remaining)) = args.split_first()
             && (url.starts_with("http://") || url.starts_with("https://"))
         {
-            self.open(index, named.filter(|_| index.is_none()), url, None)?;
+            self.open(index, named.filter(|_| index.is_none()), url, None, None)?;
             args = remaining;
         }
         let i = self.index(named).ok_or("no tab; use open URL first")?;
@@ -554,6 +607,20 @@ impl Browser {
                     Value::String(s) => Ok(s),
                     _ => Err("no text".into()),
                 };
+            }
+            "query" if args.len() == 1 => {
+                let query: Value = serde_json::from_str(&args[0])?;
+                if !query.is_object() {
+                    return Err("query expects a JSON object".into());
+                }
+                let reply = d.call(
+                    tab,
+                    "evaluate",
+                    json!({
+                        "expression": &args[0], "tabkiteQuery": true
+                    }),
+                )?;
+                return Ok(serde_json::to_string(&reply["value"])?);
             }
             "snapshot" => Filter::parse(args, &view.filter)?,
             _ => {

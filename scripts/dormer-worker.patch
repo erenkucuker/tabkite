@@ -1,0 +1,105 @@
+--- a/runtime/native/web.m
++++ b/runtime/native/web.m
+@@ -193,6 +193,31 @@
+     tab.downloads = [NSMutableDictionary dictionary];
+     tab.uploads = [NSMutableArray array];
+     return tab;
++}
++
++#include "tabkite-selectors.h"
++
++@interface WKPreferences (TabkiteTestFeatures)
++- (void)_setPushAPIEnabled:(BOOL)enabled;
++- (void)_setNotificationsEnabled:(BOOL)enabled;
++@end
++
++static void ConfigureTestWorld(WKWebViewConfiguration *config) {
++    // Ship the engine once per document, not on every poll. The page has
++    // no access to the isolated world's global or the query arguments.
++    static WKUserScript *engine;
++    if (!engine) {
++        NSString *source = [NSString stringWithFormat:@"globalThis.tabkiteQuery = (\n%@\n);",
++            Text(tabkite_selectors, sizeof tabkite_selectors)];
++        engine = [[WKUserScript alloc] initWithSource:source injectionTime:WKUserScriptInjectionTimeAtDocumentStart
++            forMainFrameOnly:YES inContentWorld:WKContentWorld.defaultClientWorld];
++    }
++    [config.userContentController addUserScript:engine];
++    WKPreferences *preferences = config.preferences;
++    if ([preferences respondsToSelector:@selector(_setNotificationsEnabled:)])
++        [preferences _setNotificationsEnabled:YES];
++    if ([preferences respondsToSelector:@selector(_setPushAPIEnabled:)])
++        [preferences _setPushAPIEnabled:YES];
+ }
+ 
+ static void Configure(DMRTab *tab, WKWebViewConfiguration *config, NSRect rect, NSString *hook) {
+@@ -205,6 +230,7 @@
+         [controller addUserScript:[[WKUserScript alloc] initWithSource:source
+             injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:NO]];
+     }
++    if (getenv("TABKITE_EVENTS")) ConfigureTestWorld(config);
+     tab.web = [[WKWebView alloc] initWithFrame:rect configuration:config];
+     tab.web.navigationDelegate = tab;
+     tab.web.UIDelegate = tab;
+@@ -361,12 +387,12 @@
+     }];
+ }
+ 
+-#include "tabkite-selectors.h"
+-
+ static void QueryDOM(DMRTab *tab, NSString *request, Reply done) {
+     NSData *data = [request dataUsingEncoding:NSUTF8StringEncoding];
+     id options = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+     if (![options isKindOfClass:NSDictionary.class]) return done(Failure(@"Expected query object"));
++    if (getenv("TABKITE_EVENTS"))
++        return PageScript(tab,@"return globalThis.tabkiteQuery(options);",options,YES,done);
+     // Only the built-in function executes in the private content world. Never interpolate input.
+     static NSString *body;
+     if (!body) body = [NSString stringWithFormat:@"return (\n%@\n)(options);",
+--- a/runtime/native/tab.h
++++ b/runtime/native/tab.h
+@@ -11,6 +11,7 @@
+ @property(strong) NSURL *origin;
+ @property BOOL local;
+ @property(strong) NSMutableArray *console, *messages, *network;
++@property(copy) NSURL *pendingURL;
+ @property(strong) WKNavigation *pending;
+ @property BOOL persistent, offscreen, handoff, popups;
+ @property(strong) NSMutableArray *events;
+--- a/runtime/native/network.m
++++ b/runtime/native/network.m
+@@ -42,6 +42,9 @@
+     decide(allow ? WKNavigationResponsePolicyAllow : WKNavigationResponsePolicyCancel);
+ }
+ - (void)navigate:(NSString *)name url:(NSURL *)url timeout:(double)timeout done:(Reply)done {
++    self.pendingURL = [name isEqual:@"preview_back"] ? self.web.backForwardList.backItem.URL :
++        [name isEqual:@"preview_forward"] ? self.web.backForwardList.forwardItem.URL :
++        [name isEqual:@"preview_reload"] ? nil : url;
+     if ([name isEqual:@"preview_back"]) self.pending = [self.web goBack];
+     else if ([name isEqual:@"preview_forward"]) self.pending = [self.web goForward];
+     else if ([name isEqual:@"preview_reload"]) self.pending = [self.web reload];
+@@ -52,12 +55,25 @@
+     if (!self.pending) return done(Failure(@"Cannot start navigation"));
+     self.navigation = Deadline(timeout, ^(Object result) {
+         self.navigation = nil;
++        self.pendingURL = nil;
+         BOOL stop = self.pending != nil;
+         self.pending = nil;
+         if (stop) [self.web stopLoading];
+         done(result);
+     });
+ }
++// Hash changes and History API traversals don't fire didFinishNavigation.
++// Complete only the pending navigation, never an unrelated pushState.
++- (void)_webView:(WKWebView *)view navigation:(WKNavigation *)nav didSameDocumentNavigation:(NSInteger)kind {
++    // WebKit may report no navigation ID for a same-document traversal.
++    if (!self.pending || !self.pendingURL) return;
++    if (nav == self.pending || [view.URL.absoluteString isEqual:self.pendingURL.absoluteString])
++        [self webView:view didFinishNavigation:self.pending];
++}
++- (void)_webView:(WKWebView *)view requestNotificationPermissionForSecurityOrigin:(WKSecurityOrigin *)origin
++        decisionHandler:(void (^)(BOOL))decide {
++    decide(NO);
++}
+ - (void)webView:(WKWebView *)view didFinishNavigation:(WKNavigation *)nav {
+     [self event:@"navigation.finished" data:self.status];
+     if (!self.pending || self.pending != nav) return;

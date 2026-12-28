@@ -1,0 +1,39 @@
+--- a/runtime/native/windows.m
++++ b/runtime/native/windows.m
+@@ -1,5 +1,17 @@
+ #import "tab.h"
+ 
++// Like WebKitTestRunnerWindow, give the offscreen WebView a local key
++// window without activating the process or taking the desktop keyboard.
++// WebKit checks both window activity and the actual first responder. End
++// local key status before AppKit tears down or reuses the window.
++@interface TabkiteTestWindow : NSWindow
++@end
++@implementation TabkiteTestWindow
++- (BOOL)isKeyWindow {
++    return self.visible && [self.contentView isKindOfClass:WKWebView.class];
++}
++@end
++
+ void Present(DMRTab *tab, BOOL offscreen) {
+     NSRect rect = tab.web.bounds;
+     [tab.web removeFromSuperview];
+@@ -8,7 +20,9 @@
+     tab.offscreen = offscreen;
+     NSWindowStyleMask style = offscreen ? NSWindowStyleMaskBorderless :
+         NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskResizable;
+-    NSWindow *window = [[NSWindow alloc] initWithContentRect:rect styleMask:style backing:NSBackingStoreBuffered defer:NO];
++    BOOL testWindow = offscreen && getenv("TABKITE_EVENTS");
++    Class windowClass = testWindow ? TabkiteTestWindow.class : NSWindow.class;
++    NSWindow *window = [[windowClass alloc] initWithContentRect:rect styleMask:style backing:NSBackingStoreBuffered defer:NO];
+     tab.window = window;
+     window.releasedWhenClosed = NO;
+     window.animationBehavior = NSWindowAnimationBehaviorNone;
+@@ -20,6 +34,7 @@
+         window.ignoresMouseEvents = YES;
+         window.collectionBehavior = NSWindowCollectionBehaviorTransient | NSWindowCollectionBehaviorIgnoresCycle;
+         [window orderBack:nil];
++        if (testWindow) [window makeFirstResponder:tab.web];
+     } else {
+         window.title = @"Dormer";
+         [window center];

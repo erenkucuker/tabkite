@@ -20,7 +20,8 @@ use std::time::Duration;
 type Result<T, E = Box<dyn std::error::Error>> = std::result::Result<T, E>;
 const MAX_REQUEST: usize = 1024 * 1024;
 const HELP: &str = "tabkite [--session NAME] [SESSION OPTIONS] [--tab NAME] COMMAND
-  open [URL] [--upload-root DIR] | back | forward | reload | pushstate URL
+  open [URL] [--upload-root DIR] [--http-proxy-port PORT] | back | forward | reload | pushstate URL
+  query JSON                         Select elements in an isolated WebKit world
   tab [list|new [--label NAME] [URL]|tN|NAME|close [tN|NAME]]
   snapshot [-i] [-c] [-s CSS] [-d N] [--delta]   Controls only: -i
     rows[N]{columns}: and cards[N]{columns}: have comma-separated fields.
@@ -29,11 +30,14 @@ const HELP: &str = "tabkite [--session NAME] [SESSION OPTIONS] [--tab NAME] COMM
   click|dblclick|hover|focus|check|uncheck|scrollintoview SEL | scroll DIR [PX]
   fill|type SEL TEXT | press KEY | keyboard type TEXT | select SEL VALUE | upload SEL FILE
     Use CSS or @eN. Append --observe to an action for changed lines.
-  screenshot [PATH] | set viewport WIDTH HEIGHT | console | errors | network requests
+  screenshot [--full-page] [--clip X Y W H] [--] [PATH] | set viewport WIDTH HEIGHT
+  console | errors | network requests
   cookies | storage local|session | batch [--bail] [--json] [--omit-command] [--last] CMD...
     Save round trips: chain steps in one batch --bail; read several values in one eval.
   close                              Close session, or just the named --tab
-  mcp [--allow-files] [SESSION OPTIONS]  Serve a private stdio MCP session
+  mcp [--allow-files] [--allow-proxy] [SESSION OPTIONS]  Serve a private stdio MCP session
+    reset disposes all tabs and their stores, retaining the MCP worker.
+    --allow-proxy enables per-tab HTTP interception via a loopback proxy.
     --allow-files enables --upload-root and explicit screenshot paths in MCP.
 SESSION OPTIONS apply when a WebKit session or MCP server starts, before or after --session:
   --lite                 Same as --reduced-motion --no-images --no-video
@@ -140,10 +144,14 @@ fn run() -> Result<()> {
                 return Err("MCP serves one private session; omit --session".into());
             }
             let mut allow_files = false;
+            let mut allow_proxy = false;
             let mut rest = &argv[start + 1..];
             while let Some(flag) = rest.first() {
                 let used = if flag == "--allow-files" {
                     allow_files = true;
+                    1
+                } else if flag == "--allow-proxy" {
+                    allow_proxy = true;
                     1
                 } else {
                     options.take(rest)?
@@ -155,7 +163,7 @@ fn run() -> Result<()> {
                 }
                 rest = &rest[used..];
             }
-            return mcp::serve(allow_files, options);
+            return mcp::serve(allow_files, allow_proxy, options);
         }
         Some("--version" | "-V") if start == 0 => {
             println!("tabkite {}", env!("CARGO_PKG_VERSION"));
@@ -255,11 +263,7 @@ fn run() -> Result<()> {
 fn normalize_paths(cmd: &mut [String]) -> Result<()> {
     let path = match cmd.first().map(String::as_str) {
         Some("screenshot") => {
-            if cmd.get(1).is_some_and(|s| s == "--") {
-                cmd.get_mut(2)
-            } else {
-                cmd.get_mut(1).filter(|s| !s.starts_with('-'))
-            }
+            browser::screenshot_path_index(&cmd[1..]).and_then(|i| cmd.get_mut(i + 1))
         }
         Some("open" | "navigate" | "goto") => cmd
             .iter()

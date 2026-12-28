@@ -1,0 +1,53 @@
+--- a/runtime/native/web.m
++++ b/runtime/native/web.m
+@@ -1,6 +1,8 @@
+ #import "tab.h"
+ #import <QuartzCore/QuartzCore.h>
+ #import <IOSurface/IOSurface.h>
++#import <Network/Network.h>
++#import "ephemeral-store.h"
+ #import "tabkite-motion.h"
+ 
+ // Optional WebKit SPI. Never change the display scale for ordinary sessions.
+@@ -259,6 +261,13 @@
+     NSString *root = args[@"root"];
+     if ([args[@"clock"] isEqual:@"manual"])
+         return done(Problem(@"unsupported_backend", @"Manual deterministic clock requires backend='scene'"));
++    if (!DisableKeychainUI()) return done(Failure(@"Cannot disable interactive Keychain prompts"));
++    DMRTab *tab = NewTab(key);
++    NSNumber *proxyPort = args[@"httpProxyPort"];
++    if (proxyPort && (args[@"profile"] || ![proxyPort isKindOfClass:NSNumber.class] ||
++            proxyPort.integerValue <= 0 || proxyPort.integerValue > 65535 ||
++            proxyPort.doubleValue != proxyPort.integerValue))
++        return done(Failure(@"Expected an ephemeral tab and loopback proxy port in 1...65535"));
+     WKWebsiteDataStore *store;
+     if (args[@"profile"]) {
+         NSUUID *uuid = [[NSUUID alloc] initWithUUIDString:args[@"profile"]];
+@@ -267,6 +276,19 @@
+         else return done(Failure(@"Persistent profiles require macOS 14"));
+     } else {
+         store = WKWebsiteDataStore.nonPersistentDataStore;
++        __weak DMRTab *weakTab = tab;
++        if (!UseEphemeralKey(store, ^{ [weakTab event:@"webcrypto.ephemeral" data:@{}]; })) {
++            return done(Failure(@"Cannot isolate WebCrypto from the login Keychain"));
++        }
++        if (proxyPort) {
++            if (@available(macOS 14, *)) {
++                nw_endpoint_t endpoint = nw_endpoint_create_host("127.0.0.1", proxyPort.stringValue.UTF8String);
++                nw_proxy_config_t proxy = nw_proxy_config_create_http_connect(endpoint, NULL);
++                if (!proxy) return done(Failure(@"Cannot create loopback proxy"));
++                nw_proxy_config_set_failover_allowed(proxy, false);
++                store.proxyConfigurations = @[proxy];
++            } else return done(Failure(@"WebKit proxy interception requires macOS 14"));
++        }
+         // Start WebKit networking in parallel with AppKit on a new, empty store.
+         [store.httpCookieStore getAllCookies:^(NSArray *cookies) { (void)cookies; }];
+     }
+@@ -277,7 +299,6 @@
+         return done(Failure(@"This WebKit version does not support --scale 1"));
+     config.preferences.javaScriptCanOpenWindowsAutomatically = NO;
+     config.websiteDataStore = store;
+-    DMRTab *tab = NewTab(key);
+     tab.backend = @"wk";
+     tab.clockMode = @"live";
+     if (fallback) {

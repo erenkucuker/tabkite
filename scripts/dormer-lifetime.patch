@@ -1,0 +1,52 @@
+--- a/runtime/native/host.h
++++ b/runtime/native/host.h
+@@ -15,6 +15,7 @@
+     return [[NSString alloc] initWithBytes:bytes length:size encoding:NSUTF8StringEncoding];
+ }
+ void WebCall(NSString *name, Object args, NSString *script, Reply done);
++void DMRDisposeWebTabs(void);
+ void SceneSubmit(Object (^operation)(void), Reply done);
+ void SceneShutdown(void);
+ void SceneCall(NSString *name, Object args, Reply done);
+--- a/runtime/native/stream.m
++++ b/runtime/native/stream.m
+@@ -116,7 +116,11 @@ uint64_t dormer_host_line(void) {
+                 dispatch_semaphore_signal(space);
+                 return Store(line);
+             }
+-            if (eof && !incoming.count && !outstanding) { SceneShutdown(); return 0; }
++            if (eof && !incoming.count && !outstanding) {
++                DMRDisposeWebTabs();
++                SceneShutdown();
++                return 0;
++            }
+             if (outstanding) { Pump(); continue; }
+             @autoreleasepool {
+                 // Drain already queued events before sleeping. The AppKit peek can
+--- a/runtime/native/web.m
++++ b/runtime/native/web.m
+@@ -197,12 +197,24 @@
+     [_web.configuration.userContentController removeAllScriptMessageHandlers];
+     _web.navigationDelegate = nil;
+     _web.UIDelegate = nil;
++    // AppKit can retain a closed window (e.g. through the responder chain).
++    // Do not let it or a late completion keep a page and its store alive.
++    [_window orderOut:nil];
++    _window.contentView = nil;
+     [_web removeFromSuperview];
+     [_window close];
++    _window = nil;
++    _web = nil;
+     [tabs removeObjectForKey:_key];
+ }
+ @end
+ 
++void DMRDisposeWebTabs(void) {
++    // EOF also terminates failed leases, with no preceding preview_close.
++    // Run transfer cancellation and remove staged uploads before exiting.
++    for (DMRTab *tab in tabs.allValues) [tab dispose];
++}
++
+ Reply Deadline(double seconds, Reply done) {
+     __block Reply pending = done;
+     Reply finish = ^(Object result) {

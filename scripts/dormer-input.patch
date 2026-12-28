@@ -1,0 +1,255 @@
+--- a/contract/tool.blood
++++ b/contract/tool.blood
+@@ -28,7 +28,7 @@
+         "cookies" => r#"{"type":"object","additionalProperties":{"type":"string"}}"#,
+         "rect" => r#"{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"w":{"type":"number"},"h":{"type":"number"}},"required":["x","y","w","h"],"additionalProperties":false}"#,
+         "condition" => r#"{"type":"string","enum":["selector","text","url","network_idle"]}"#,
+-        "action" => r#"{"type":"string","enum":["click","type","scroll","double_click","right_click","hover","press_key","select_option","upload_file"]}"#,
++        "action" => r#"{"type":"string","enum":["click","type","scroll","double_click","right_click","hover","press_key","select_option","upload_file","upload_files","mouse"]}"#,
+         "codec" => r#"{"type":"string","enum":["h264","hevc"]}"#,
+         "backend" => r#"{"type":"string","enum":["auto","scene","wk"]}"#,
+         "clock" | "mode" => r#"{"type":"string","enum":["live","manual"]}"#,
+--- a/web/page.blood
++++ b/web/page.blood
+@@ -88,12 +88,36 @@
+         "#,
+         "preview_act" => r#"
+             const {locator,x,y,action,text,clear,deltaX=0,deltaY=0} = options;
++            if (action==='upload_files') {
++              const input = document.querySelector(locator);
++              if (!(input instanceof HTMLInputElement) || input.type!=='file' || input.webkitdirectory)
++                throw Error('Expected a main document file input');
++              if (!input.multiple && options.count>1) throw Error('File input does not allow multiple files');
++              if (!options.count && !input.files.length) return true;
++              return await new Promise((resolve,reject)=>{
++                const finish = event => {
++                  if (!event.isTrusted) return;
++                  input.removeEventListener('change',finish,true);
++                  input.removeEventListener('cancel',finish,true);
++                  if (event.type==='cancel') reject(Error('File selection cancelled'));
++                  else resolve(true);
++                };
++                input.addEventListener('change',finish,true);
++                input.addEventListener('cancel',finish,true);
++                try { input.showPicker(); } catch (error) {
++                  input.removeEventListener('change',finish,true);
++                  input.removeEventListener('cancel',finish,true);
++                  reject(error);
++                }
++              });
++            }
++            const mouse = action==='mouse';
+             const ref = locator?.startsWith('aria-ref=') ? globalThis.refs?.get(locator.slice(9)) : null;
+             const resolve = () => locator?.startsWith('aria-ref=') ? ref?.el :
+               locator ? document.querySelector(locator) : x!=null ? document.elementFromPoint(x,y) :
+               action==='scroll' ? window : document.activeElement;
+             const end = performance.now()+Math.max(0,(options.timeoutMs??15000)-150);
+-            let el = resolve();
++            let el = mouse ? document.documentElement : resolve();
+             while (!el && !locator?.startsWith('aria-ref=') && performance.now()<end) {
+               await new Promise(done=>setTimeout(done,30)); el = resolve();
+             }
+@@ -116,7 +140,7 @@
+               if (locator) el.scrollIntoView({block:'nearest',behavior:'instant'});
+               if (action==='press_key' && locator) el.focus();
+               const r = el===window ? {left:0,top:0,width:innerWidth,height:innerHeight} : el.getBoundingClientRect();
+-              const waitForMouseUp = action==='click' || action==='double_click';
++              const waitForMouseUp = action==='click' || action==='double_click' || (mouse && options.key==='up');
+               if (waitForMouseUp) {
+                 const doc = el.ownerDocument;
+                 globalThis.dormerMouseUp = new Promise(resolve=>{
+@@ -126,7 +150,7 @@
+                     resolve(true);
+                   }
+                   function released(event) {
+-                    if (event.isTrusted && (action==='click' || event.detail===2)) finish();
++                    if (event.isTrusted && (mouse || action==='click' || event.detail===2)) finish();
+                   }
+                   const timer = setTimeout(finish,150);
+                   doc.addEventListener('mouseup',released,true);
+@@ -186,7 +210,8 @@
+         "none" => if a.get_field("action")?.is_some() { "Invalid action" } else { "" },
+         "press_key" => if a.get_field("key")?.is_none() { "Missing key" } else { "" },
+         "select_option" => if !locator || a.get_field("value")?.is_none() { "Pass locator and value" } else { "" },
+-        "upload_file" => if !locator || a.get_field("path")?.is_none() { "Pass locator and path" } else { "" },
++        "mouse" => if !point || a.get_field("key")?.is_none() || a.get_field("value")?.is_none() { "Pass a mouse phase, button and point" } else { "" },
++        "upload_file" | "upload_files" => if !locator || a.get_field("path")?.is_none() { "Pass locator and path" } else { "" },
+         "click" | "double_click" | "right_click" | "hover" => if !point && !locator { "Click requires a target" } else { "" },
+         "type" => if a.get_field("text")?.is_none() { "Type requires text" } else { "" },
+         "scroll" => if a.get_field("deltaX")?.is_none() && a.get_field("deltaY")?.is_none() { "Scroll requires a delta" } else { "" },
+--- a/runtime/native/tab.h
++++ b/runtime/native/tab.h
+@@ -16,7 +16,7 @@
+ @property(strong) NSMutableArray *events;
+ @property(copy) NSString *backend, *clockMode;
+ @property(copy) Reply navigation, uploadReply;
+-@property(strong) NSURL *upload;
++@property(strong) NSMutableArray<NSURL *> *upload;
+ @property(copy) NSString *uploadRoot, *downloadDirectory;
+ @property(strong) NSMutableDictionary *downloads;
+ @property(strong) NSMutableArray *uploads;
+@@ -32,7 +32,7 @@
+ @interface DMRTab (Files) <WKUIDelegate,WKDownloadDelegate>
+ - (void)cancelTransfers;
+ - (void)acceptDownload:(WKDownload *)download;
+-- (Object)prepareUpload:(NSString *)name;
++- (Object)prepareUpload:(NSString *)name displayName:(NSString *)displayName;
+ @end
+ void ForgetWKScenes(NSString *key);
+ Object SceneRustCall(NSString *name, Object args);
+--- a/runtime/native/files.m
++++ b/runtime/native/files.m
+@@ -46,7 +46,13 @@
+     [self.downloads removeAllObjects];
+     for (NSURL *url in self.uploads) [NSFileManager.defaultManager removeItemAtURL:url error:nil];
+ }
+-- (Object)prepareUpload:(NSString *)name {
++- (Object)prepareUpload:(NSString *)name displayName:(NSString *)displayName {
++    NSUInteger limit = displayName ? 33554432 : 16777216;
++    if (!displayName) displayName = name;
++    if (!displayName.length || ![displayName.lastPathComponent isEqual:displayName] ||
++        [displayName isEqual:@"."] || [displayName isEqual:@".."] || [displayName containsString:@"/"] ||
++        strlen(displayName.UTF8String) != [displayName lengthOfBytesUsingEncoding:NSUTF8StringEncoding] ||
++        strlen(name.UTF8String) != [name lengthOfBytesUsingEncoding:NSUTF8StringEncoding]) return Failure(@"Invalid upload filename");
+     if (!self.uploadRoot || !name.length || ![name.lastPathComponent isEqual:name] || [name containsString:@"/"] || self.uploads.count >= 32)
+         return Problem(@"policy",@"Choose a single file within uploadRoot");
+     int root = open(self.uploadRoot.fileSystemRepresentation,O_DIRECTORY | O_NOFOLLOW | O_RDONLY);
+@@ -56,26 +62,29 @@
+     if (fd < 0) return Failure(@"Cannot open upload file");
+     NSFileHandle *file = [[NSFileHandle alloc] initWithFileDescriptor:fd closeOnDealloc:YES];
+     struct stat st;
+-    if (fstat(fd,&st) || !S_ISREG(st.st_mode) || st.st_size > 16777216) return Failure(@"Expected a regular file up to 16 MiB");
+-    NSData *bytes = [file readDataUpToLength:16777217 error:nil];
++    if (fstat(fd,&st) || !S_ISREG(st.st_mode) || st.st_size < 0 || (uint64_t)st.st_size > limit)
++        return Failure(@"Expected a regular file within the upload size limit");
++    NSData *bytes = [file readDataUpToLength:limit+1 error:nil];
+     if (!bytes || bytes.length != (NSUInteger)st.st_size) return Failure(@"Cannot read upload file");
+     NSURL *dir = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString]];
+     if (![NSFileManager.defaultManager createDirectoryAtURL:dir withIntermediateDirectories:NO attributes:@{NSFilePosixPermissions:@0700} error:nil])
+         return Failure(@"Cannot stage file");
+     [self.uploads addObject:dir];
+-    NSURL *target = [dir URLByAppendingPathComponent:name];
++    NSURL *target = [dir URLByAppendingPathComponent:displayName];
+     if (![bytes writeToURL:target options:NSDataWritingWithoutOverwriting error:nil]) return Failure(@"Cannot stage file");
+-    self.upload = target;
++    if (!self.upload) self.upload = [NSMutableArray array];
++    [self.upload addObject:target];
+     return nil;
+ }
+ - (void)webView:(WKWebView *)view runOpenPanelWithParameters:(WKOpenPanelParameters *)parameters
+         initiatedByFrame:(WKFrameInfo *)frame completionHandler:(void (^)(NSArray<NSURL *> *))complete {
+-    NSURL *file = self.upload;
++    NSArray *files = self.upload;
+     Reply reply = self.uploadReply;
+-    if (!reply || !file || !frame.isMainFrame || parameters.allowsDirectories ||
++    if (!reply || !files || !frame.isMainFrame || parameters.allowsDirectories ||
++        (files.count > 1 && !parameters.allowsMultipleSelection) ||
+         !Permitted(frame.request.URL,self.origin,self.local)) return complete(nil);
+     self.upload = nil;
+-    complete(@[file]);
++    complete(files);
+     reply(@{@"value":@YES,@"dispatch":@"responder"});
+ }
+ @end
+--- a/runtime/native/input.m
++++ b/runtime/native/input.m
+@@ -28,9 +28,9 @@
+     NSString *action = args[@"action"];
+     NSPoint p = NSMakePoint([point[@"x"] doubleValue],[point[@"y"] doubleValue]);
+     if (!tab.web.isFlipped) p.y = NSHeight(tab.web.bounds)-p.y;
+-    if (!NSPointInRect(p,tab.web.bounds)) return Failure(@"Target outside viewport");
++    if (![action isEqual:@"mouse"] && !NSPointInRect(p,tab.web.bounds)) return Failure(@"Target outside viewport");
+     NSPoint location = [tab.web convertPoint:p toView:nil];
+-    if ([action isEqual:@"scroll"]) {
++    if ([action isEqual:@"scroll"] || ([action isEqual:@"mouse"] && [args[@"key"] isEqual:@"wheel"])) {
+         CGEventRef wheel = CGEventCreateScrollWheelEvent(NULL,kCGScrollEventUnitPixel,2,
+             -[args[@"deltaY"] intValue],-[args[@"deltaX"] intValue]);
+         if (!wheel) return Failure(@"Cannot create wheel event");
+@@ -44,6 +44,39 @@
+         CGEventSetTimestamp(wheel,(CGEventTimestamp)(NSProcessInfo.processInfo.systemUptime * NSEC_PER_SEC));
+         [tab.web scrollWheel:[NSEvent eventWithCGEvent:wheel]];
+         CFRelease(wheel);
++    } else if ([action isEqual:@"mouse"]) {
++        NSString *phase = args[@"key"], *button = args[@"value"];
++        BOOL move = [phase isEqual:@"move"], drag = [phase isEqual:@"drag"], up = [phase isEqual:@"up"];
++        if (!move && !drag && !up && ![phase isEqual:@"down"]) return Failure(@"Unknown mouse phase");
++        NSDictionary *masks = @{@"Shift":@(NSEventModifierFlagShift), @"Control":@(NSEventModifierFlagControl),
++            @"Alt":@(NSEventModifierFlagOption), @"Meta":@(NSEventModifierFlagCommand)};
++        NSEventModifierFlags flags = 0;
++        if ([args[@"modifiers"] length]) for (NSString *name in [args[@"modifiers"] componentsSeparatedByString:@"+"]) {
++            if (!masks[name]) return Failure(@"Unknown mouse modifier");
++            flags |= [masks[name] unsignedLongLongValue];
++        }
++        NSEventType type;
++        if (move) type = NSEventTypeMouseMoved;
++        else if ([button isEqual:@"left"]) type = drag ? NSEventTypeLeftMouseDragged : up ? NSEventTypeLeftMouseUp : NSEventTypeLeftMouseDown;
++        else if ([button isEqual:@"right"]) type = drag ? NSEventTypeRightMouseDragged : up ? NSEventTypeRightMouseUp : NSEventTypeRightMouseDown;
++        else if ([button isEqual:@"middle"]) type = drag ? NSEventTypeOtherMouseDragged : up ? NSEventTypeOtherMouseUp : NSEventTypeOtherMouseDown;
++        else return Failure(@"Unknown mouse button");
++        NSEvent *event = [NSEvent mouseEventWithType:type location:location modifierFlags:flags
++            timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:tab.window.windowNumber
++            context:nil eventNumber:0 clickCount:move ? 0 : [args[@"text"] integerValue] pressure:(move || up) ? 0 : 1];
++        switch (type) {
++            case NSEventTypeMouseMoved: [tab.web mouseMoved:event]; break;
++            case NSEventTypeLeftMouseDown: [tab.web mouseDown:event]; break;
++            case NSEventTypeLeftMouseDragged: [tab.web mouseDragged:event]; break;
++            case NSEventTypeLeftMouseUp: [tab.web mouseUp:event]; break;
++            case NSEventTypeRightMouseDown: [tab.web rightMouseDown:event]; break;
++            case NSEventTypeRightMouseDragged: [tab.web rightMouseDragged:event]; break;
++            case NSEventTypeRightMouseUp: [tab.web rightMouseUp:event]; break;
++            case NSEventTypeOtherMouseDown: [tab.web otherMouseDown:event]; break;
++            case NSEventTypeOtherMouseDragged: [tab.web otherMouseDragged:event]; break;
++            case NSEventTypeOtherMouseUp: [tab.web otherMouseUp:event]; break;
++            default: return Failure(@"Unknown mouse event");
++        }
+     } else {
+         BOOL hover = [action isEqual:@"hover"];
+         NSInteger count = [action isEqual:@"double_click"] ? 2 : 1;
+@@ -66,12 +99,37 @@
+     NSString *action = args[@"action"];
+     BOOL upload = [action isEqual:@"upload_file"];
+     BOOL key = [action isEqual:@"press_key"];
+-    BOOL native = key || upload || [args[@"native"] boolValue] || (tab.offscreen && !args[@"native"]);
++    BOOL native = key || upload || [action isEqual:@"upload_files"] || [action isEqual:@"mouse"] || [args[@"native"] boolValue] || (tab.offscreen && !args[@"native"]);
+     if ([@[@"right_click",@"select_option",@"type"] containsObject:action]) native = NO;
+     if ([action isEqual:@"hover"] && !args[@"native"]) native = NO;
+     if (native && !tab.window) {
+         if (tab.web.superview) return done(Failure(@"Use host input for an embedded view"));
+         Present(tab,YES);
++    }
++    if ([action isEqual:@"upload_files"]) {
++        if (!getenv("TABKITE_EVENTS") || !tab.uploadRoot) return done(Failure(@"Missing test upload root"));
++        NSData *data = [args[@"path"] dataUsingEncoding:NSUTF8StringEncoding];
++        NSArray *files = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
++        if (![files isKindOfClass:NSArray.class] || files.count > 32) return done(Failure(@"Invalid upload list"));
++        tab.upload = [NSMutableArray arrayWithCapacity:files.count];
++        for (id entry in files) {
++            if (![entry isKindOfClass:NSDictionary.class] || ![entry[@"source"] isKindOfClass:NSString.class] ||
++                ![entry[@"name"] isKindOfClass:NSString.class]) return done(Failure(@"Invalid upload entry"));
++            Object issue = [tab prepareUpload:entry[@"source"] displayName:entry[@"name"]];
++            if (issue) return done(issue);
++        }
++        // An isolated-world call gives WebKit transient activation. showPicker
++        // targets even a hidden file input without exposing paths to page JS.
++        // Let the trusted change event, not the panel delegate, finish the call.
++        tab.uploadReply = ^(Object result) { if (result[@"error"]) done(result); };
++        PageScript(tab,script,@{@"locator":args[@"locator"],@"action":action,@"count":@(files.count)},YES,^(Object result) {
++            // A rejected showPicker or invalid target must not leave a file
++            // available to a subsequent, unrelated open panel.
++            tab.upload = nil;
++            tab.uploadReply = nil;
++            done(result);
++        });
++        return;
+     }
+     NSMutableDictionary *options = args.mutableCopy;
+     options[@"native"] = @(native);
+@@ -81,7 +139,7 @@
+         if (NSProcessInfo.processInfo.systemUptime >= expiry) return done(Problem(@"timeout",@"Input timed out"));
+         if (key) return done(Key(tab,args));
+         if (upload) {
+-            Object issue = [tab prepareUpload:args[@"path"]];
++            Object issue = [tab prepareUpload:args[@"path"] displayName:nil];
+             if (issue) return done(issue);
+             double remaining = expiry - NSProcessInfo.processInfo.systemUptime;
+             if (remaining <= 0) {

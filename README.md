@@ -6,7 +6,7 @@
 
 <p align="center">Across five live sites, <strong>Tabkite Lite used 66% less peak memory, 51% less CPU time and 56% fewer snapshot tokens</strong> than agent-browser on headless Chrome.<br><a href="#benchmarks">See the measurements</a> · <a href="#webkit-session-options">Choose a session mode</a></p>
 
-<p align="center"><a href="#install">Install</a> · <a href="#connect-your-agent">Connect your agent</a> · <a href="#what-can-an-agent-do-with-it">Use cases</a> · <a href="#benchmarks">Benchmarks</a> · <a href="#limits">Limits</a></p>
+<p align="center"><a href="#install">Install</a> · <a href="#connect-your-agent">Connect your agent</a> · <a href="#webkit-testing">WebKit testing</a> · <a href="#playwright-test-adapter">Playwright adapter</a> · <a href="#benchmarks">Benchmarks</a> · <a href="#limits">Limits</a></p>
 
 **Tabkite is an open-source, lightweight browser automation tool for AI agents.** It gives coding agents and other LLM agents a real WebKit browser on your Mac, controlled from the command line or over MCP. They can open pages, read them, click, type, take screenshots and check results.
 
@@ -14,6 +14,8 @@ Agents that live in the browser are expensive to run. The browser competes for m
 
 > [!NOTE]
 > Tabkite is in beta. Commands and output formats can still change, and it runs only on Apple Silicon Macs. Read the [limits](#limits) before you depend on it.
+
+**New in v0.3.0:** [Query the DOM and capture full pages or crops](#webkit-testing) without a test runner. For local apps, try the experimental [Playwright Test adapter](#playwright-test-adapter). The performance figures above are from the [v0.2.0 browser benchmark](#five-live-websites), not Playwright tests.
 
 ## What can an agent do with it?
 
@@ -80,7 +82,9 @@ You need an Apple Silicon Mac with macOS 14 or later and a logged-in desktop ses
 curl -fsSL https://raw.githubusercontent.com/erenkucuker/tabkite/main/scripts/install.sh | sh
 ```
 
-The [installer](scripts/install.sh) downloads the latest [release](https://github.com/erenkucuker/tabkite/releases), verifies its checksum and puts `tabkite` and its WebKit helper in `~/.local/bin`. Run it again to update. Set `TABKITE_INSTALL_DIR` to install somewhere else.
+The [installer](scripts/install.sh) verifies the [release](https://github.com/erenkucuker/tabkite/releases) checksum and installs `tabkite` and `tabkite-dormer` in `~/.local/bin`. The optional Playwright adapter goes in `~/.local/share/tabkite/playwright/`. The CLI and MCP server do not need Node.js or Playwright.
+
+**Upgrading?** Close your active Tabkite sessions, rerun the installer and restart any MCP clients so they use the matching CLI and helper. Check with `tabkite --version`. Set `TABKITE_INSTALL_DIR` to change the binary directory or `TABKITE_VERSION` to pin a release tag.
 
 Try it:
 
@@ -115,7 +119,7 @@ export PATH="$PWD/target/release:$PATH"
 tabkite --version
 ```
 
-The `build-dormer.sh` script builds `tabkite-dormer`, a pinned Dormer with [idle CPU](scripts/dormer-idle.patch) and [session options](scripts/dormer-options.patch) patches. It verifies its compiler download and leaves any Dormer you already have alone. Build both binaries together for the options below. A compatible stock `dormer` can still run ordinary sessions.
+`build-dormer.sh` verifies its compiler download and builds a pinned Dormer with Tabkite's [WebKit patches](scripts/build-dormer.sh). It leaves any existing Dormer installation alone. Build both binaries together for session options, DOM queries, advanced screenshots and the Playwright adapter.
 
 </details>
 
@@ -232,6 +236,71 @@ tabkite --session research close
 
 Give each agent its own `--session` to keep their pages apart. Run `tabkite --help` for the full command list.
 
+## WebKit testing
+
+### Query the DOM and capture evidence
+
+With the [sample site](#test-a-form-end-to-end) running, inspect the form without adding test IDs or injecting a test runner:
+
+```sh
+tabkite open http://127.0.0.1:8765/form
+tabkite query '{"selector":[{"role":"button","name":"Save","exact":true}],"op":"count"}'
+tabkite find label Name fill Ada
+tabkite query '{"selector":[{"label":"Name"}],"op":"inputValue"}'
+tabkite screenshot --full-page page.png
+tabkite screenshot --clip 0 0 320 240 crop.png
+tabkite close
+```
+
+The queries return `{"value":1}` and `{"value":"Ada"}`. A selector can be a CSS string or a chain of steps. `query` reads the current DOM in an isolated WebKit world. It doesn't wait for elements. An `unsupported` result is **not** a negative match.
+
+`--clip X Y WIDTH HEIGHT` uses CSS pixels relative to the viewport. Add `--full-page` to use document coordinates instead. For example, `tabkite screenshot --full-page --clip 0 1200 640 400 section.png` captures a section below the fold on a tall page. The 64-megapixel document capture limit applies to the output, not the entire source page. Document crops use WebKit's PDF renderer, so text and fixed elements can look different from a viewport screenshot.
+
+### Reuse an MCP worker
+
+Send `reset` to close **all tabs** and discard their temporary stores, references and logs without restarting the helper. The next `open` gets a fresh view. Session flags stay fixed.
+
+To use a loopback HTTP CONNECT proxy, pass `--http-proxy-port PORT` to `open URL` on a **new tab**. MCP rejects this unless started with `tabkite mcp --allow-proxy`. WebKit can bypass proxies for literal loopback addresses; this is not an egress sandbox.
+
+## Playwright Test adapter
+
+**Experimental, for local HTTP tests only.** The [adapter](playwright/adapter.cjs) runs a subset of Playwright Test against Tabkite's WebKit. It never falls back to Chromium. It requires macOS 15 or later and the matching helper with temporary WebCrypto storage. Regular browsing still supports macOS 14.
+
+Try it in an empty directory with Node.js and pnpm. The adapter reads Playwright internals from the current project, so install both packages at the same version:
+
+```sh
+pnpm add -D -E @playwright/test@1.66.1 playwright-core@1.66.1
+```
+
+Save this as `save.spec.cjs`. It serves the page from a route fixture, so you don't need to start an app:
+
+```js
+const { test, expect } = require(`${process.env.HOME}/.local/share/tabkite/playwright/adapter.cjs`);
+
+test('save changes', async ({ page }) => {
+  await page.route(`${process.env.DEV_TEST_BASE_URL}/form`, route => route.fulfill({
+    contentType: 'text/html',
+    body: `<button onclick="this.textContent='Saved'">Save</button>`,
+  }));
+  await page.goto('/form');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('button')).toHaveText('Saved');
+});
+```
+
+Use two unused local ports for this example:
+
+```sh
+DEV_TEST_BASE_URL=http://localhost:8765 DEV_TEST_API_URL=http://localhost:8766 pnpm exec playwright test save.spec.cjs
+```
+
+For your own tests, set those variables to the frontend and API origins (`http://localhost:PORT` or `http://127.0.0.1:PORT`). Import `test` and `expect` from the adapter in tests and helpers. With a custom install, look in `../share/tabkite/playwright/` relative to the binary directory. Use `TABKITE_BIN` to select a different build. See the [API interception example](bench/proxy.spec.cjs) for cookies and response streaming.
+
+- **Origins:** The adapter verifies interception of both origins before navigation. The page sees `*.localhost` aliases; external fixtures are served locally, not from their original security origins. A response waiter resolves on headers; reading the body waits for completion.
+- **Isolation:** Each page leases a worker. The adapter closes test contexts and resets the worker between leases. Each runner process keeps at most one idle worker, retiring it after eight leases or ten idle seconds. The helper disables interactive Keychain prompts and uses a separate in-memory WebCrypto key per store. The adapter stops if that isolation isn't available.
+- **Compatibility:** The adapter defaults to 1× pixels; the CLI uses native scale. Unsupported native selectors can use Playwright's selector code inside WebKit. Chrome extensions, CDP, permissions and multiple pages sharing a context are unsupported. Keep your cross-browser release tests.
+- **Debugging:** Look for the `tabkite-timeout` annotation on a timeout. It identifies the pending locator operation or browser command without including page contents.
+
 ## Benchmarks
 
 ### Five live websites
@@ -314,7 +383,7 @@ You can also call an installed agent-browser through Tabkite with `tabkite --bac
 - **Beta software.** Expect breaking changes. Keep your existing cross-browser tests for releases.
 - **One platform.** Apple Silicon, macOS 14 or later, with a logged-in desktop. No Linux, Windows, Intel Mac or headless CI server.
 - **WebKit only.** A page that works here can still break in Chrome or Firefox.
-- **Not every agent-browser feature.** The native browser has no saved login profiles, request mocking, video, HAR or PDF export.
+- **Not every agent-browser feature.** The native browser has no saved login profiles, video, HAR or PDF export. Request mocking is limited to the isolated test adapter described above.
 - **Page access.** It opens `http`, `https` and `about:blank`, not local files. Snapshots include open shadow DOM and same-origin iframes, but not closed shadow DOM or cross-origin iframes.
 - **`--observe` is immediate.** It doesn't wait for slow updates. Use `wait` first.
 - **Sessions are temporary.** A CLI session closes after five idle minutes. Commands are limited to 1 MiB.

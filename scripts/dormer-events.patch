@@ -1,0 +1,262 @@
+--- a/runtime/native/web.m
++++ b/runtime/native/web.m
+@@ -8,6 +8,31 @@
+ - (void)_setOverrideDeviceScaleFactor:(CGFloat)scale;
+ @end
+ 
++// WebKit runs JavaScript in a separate process. TZ on the parent does not
++// affect Date or Intl there; use its per-process-pool override when available.
++@protocol TabkiteZone
++- (void)setTimeZoneOverride:(NSString *)name;
++@end
++
++#pragma clang diagnostic push
++#pragma clang diagnostic ignored "-Wdeprecated-declarations"
++@interface WKProcessPool (TabkiteZone)
+++ (instancetype)_processPoolWithConfiguration:(id)configuration;
++@end
++
++static BOOL ConfigureZone(WKWebViewConfiguration *config) {
++    const char *zone = getenv("TABKITE_TIMEZONE");
++    if (!zone) return YES;
++    NSString *name = [NSString stringWithUTF8String:zone];
++    id pool = [NSClassFromString(@"_WKProcessPoolConfiguration") new];
++    if (![NSTimeZone timeZoneWithName:name] || ![pool respondsToSelector:@selector(setTimeZoneOverride:)] ||
++        ![WKProcessPool respondsToSelector:@selector(_processPoolWithConfiguration:)]) return NO;
++    [(id<TabkiteZone>)pool setTimeZoneOverride:name];
++    config.processPool = [WKProcessPool _processPoolWithConfiguration:pool];
++    return config.processPool != nil;
++}
++#pragma clang diagnostic pop
++
+ void Append(NSMutableArray *events, id entry) {
+     if (events.count >= 200) [events removeObjectAtIndex:0];
+     [events addObject:entry];
+@@ -143,6 +168,12 @@
+     if (![NSJSONSerialization isValidJSONObject:@[body]] ||
+         [NSJSONSerialization dataWithJSONObject:@[body] options:0 error:nil].length > 65536) return;
+     if ([message.name isEqual:@"diagnostics"]) Append(_console, body);
++    else if ([message.name isEqual:@"tabkiteLifecycle"]) {
++        if (![body isKindOfClass:NSDictionary.class] || ![body[@"data"] isKindOfClass:NSDictionary.class]) return;
++        NSString *type = body[@"type"];
++        if ([@[@"console", @"pageerror", @"load", @"domcontentloaded"] containsObject:type])
++            [self event:type data:body[@"data"]];
++    }
+     else if (_local && Local(message.frameInfo.request.URL)) Append(_messages, body);
+ }
+ - (void)event:(NSString *)type data:(Object)data {
+@@ -199,9 +230,12 @@
+     WKUserContentController *controller = config.userContentController;
+     if (tab.local) [controller addScriptMessageHandler:tab name:@"native"];
+     [controller addScriptMessageHandler:tab name:@"diagnostics"];
++    if (getenv("TABKITE_EVENTS")) [controller addScriptMessageHandler:tab name:@"tabkiteLifecycle"];
+     [controller addUserScript:[[WKUserScript alloc] initWithSource:hook injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES]];
+-    if (getenv("TABKITE_REDUCED_MOTION")) {
+-        NSString *source = Text(tabkite_motion, sizeof tabkite_motion);
++    BOOL reduce = getenv("TABKITE_REDUCED_MOTION") != NULL;
++    if (reduce || getenv("TABKITE_EVENTS")) {
++        NSString *source = [Text(tabkite_motion, sizeof tabkite_motion)
++            stringByAppendingString:reduce ? @"('reduce');" : @"(null);"];
+         [controller addUserScript:[[WKUserScript alloc] initWithSource:source
+             injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:NO]];
+     }
+@@ -273,6 +307,7 @@
+     [NSApplication sharedApplication];
+     if (Streaming()) [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+     WKWebViewConfiguration *config = [WKWebViewConfiguration new];
++    if (!ConfigureZone(config)) return done(Failure(@"Invalid or unsupported WebKit time zone"));
+     if (getenv("TABKITE_SCALE") && ![WKWebView instancesRespondToSelector:@selector(_setOverrideDeviceScaleFactor:)])
+         return done(Failure(@"This WebKit version does not support --scale 1"));
+     config.preferences.javaScriptCanOpenWindowsAutomatically = NO;
+--- a/runtime/native/perception.m
++++ b/runtime/native/perception.m
+@@ -43,27 +43,115 @@
+     [image unlockFocus];
+ }
+ 
+-static void Capture(DMRTab *tab, NSString *output, NSArray *nodes, Reply done) {
+-    WKSnapshotConfiguration *config = [WKSnapshotConfiguration new];
++// Full-content snapshots ignore WKSnapshotConfiguration.rect, and view
++// snapshots clip to the viewport. WKPDFConfiguration accepts a document
++// rect without scrolling. Rasterize just that region at device scale.
++static CGImageRef CreateRegionImage(NSData *data, CGSize size, CGFloat scale) {
++    CGDataProviderRef provider = CGDataProviderCreateWithCFData((__bridge CFDataRef)data);
++    if (!provider) return NULL;
++    CGPDFDocumentRef pdf = CGPDFDocumentCreateWithProvider(provider);
++    CGDataProviderRelease(provider);
++    if (!pdf) return NULL;
++    CGColorSpaceRef rgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
++    CGContextRef bitmap = CGBitmapContextCreate(NULL, ceil(size.width * scale), ceil(size.height * scale),
++        8, 0, rgb, (CGBitmapInfo)kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
++    CGColorSpaceRelease(rgb);
++    CGImageRef image = NULL;
++    if (bitmap) {
++        CGContextScaleCTM(bitmap,scale,scale);
++        // WebKit splits tall regions into PDF pages, starting at the top.
++        CGFloat remaining = size.height;
++        CGContextTranslateCTM(bitmap,0,remaining);
++        size_t count = CGPDFDocumentGetNumberOfPages(pdf);
++        for (size_t i = 1; i <= count; i++) {
++            CGPDFPageRef page = CGPDFDocumentGetPage(pdf,i);
++            if (!page) break;
++            CGRect box = CGPDFPageGetBoxRect(page,kCGPDFMediaBox);
++            remaining -= box.size.height;
++            CGContextTranslateCTM(bitmap,0,-box.size.height);
++            CGContextDrawPDFPage(bitmap,page);
++        }
++        if (remaining == 0) image = CGBitmapContextCreateImage(bitmap);
++        CGContextRelease(bitmap);
++    }
++    CGPDFDocumentRelease(pdf);
++    return image;
++}
++
++@interface WKSnapshotConfiguration (TabkiteDocument)
++- (void)_setUsesContentsRect:(BOOL)enabled;
++@end
++
++static void EncodeCapture(Object (^encode)(void), Reply done) {
++    if (!Streaming()) return done(encode());
++    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{ @autoreleasepool {
++        Object result = encode();
++        dispatch_async(dispatch_get_main_queue(),^{ done(result); });
++    }});
++}
++
++static void Capture(DMRTab *tab, NSString *output, NSArray *nodes, Object options, NSArray *size, Reply done) {
++    CGRect rect = size ? CGRectMake(0,0,[size[0] doubleValue],[size[1] doubleValue]) : tab.web.bounds;
++    NSArray *clip = options[@"clip"];
++    if (clip) {
++        if (clip.count != 4) return done(Failure(@"Expected clip X Y WIDTH HEIGHT"));
++        CGRect requested = CGRectMake([clip[0] doubleValue], [clip[1] doubleValue], [clip[2] doubleValue], [clip[3] doubleValue]);
++        if (CGRectIsEmpty(requested)) return done(Failure(@"Empty screenshot clip"));
++        rect = CGRectIntersection(CGRectIntegral(requested),rect);
++        if (CGRectIsEmpty(rect)) return done(Failure(size ? @"Clip outside document" : @"Clip outside viewport"));
++    }
++    if (size) {
++        CGFloat scale = [size[2] doubleValue];
++        CGFloat pixels = ceil(rect.size.width * scale) * ceil(rect.size.height * scale);
++        if (!(pixels > 0 && pixels <= 64 * 1024 * 1024)) return done(Failure(@"Document exceeds 64 megapixels"));
++        if (clip) {
++            WKPDFConfiguration *region = [WKPDFConfiguration new];
++            region.rect = rect;
++            return [tab.web createPDFWithConfiguration:region completionHandler:^(NSData *data, NSError *error) {
++                if (!data) return done(Failure(error.localizedDescription));
++                NSString *caption = tab.web.title ?: @"Viewport";
++                EncodeCapture(^Object {
++                    CGImageRef image = CreateRegionImage(data,rect.size,scale);
++                    Object result = image ? Snapshot(image,output,caption) : Failure(@"Missing region pixels");
++                    if (image) CGImageRelease(image);
++                    return result;
++                },done);
++            }];
++        }
++    }
++    WKSnapshotConfiguration *config = [WKSnapshotConfiguration new];
++    if (clip) config.rect = rect;
++    if (size) {
++        if (![config respondsToSelector:@selector(_setUsesContentsRect:)])
++            return done(Failure(@"Full page screenshots require WebKit with content snapshots"));
++        [config _setUsesContentsRect:YES];
++    }
+     config.afterScreenUpdates = tab.web.window != nil && !tab.offscreen;
+     [tab.web takeSnapshotWithConfiguration:config completionHandler:^(NSImage *shot, NSError *error){
+         if (!shot) return done(Failure(error.localizedDescription));
+         if (nodes.count) Mark(shot,nodes);
+         CGImageRef image = [shot CGImageForProposedRect:NULL context:nil hints:nil];
+         if (!image) return done(Failure(@"Missing pixels"));
+         NSString *caption = tab.web.title ?: @"Viewport";
+-        if (!Streaming()) return done(Snapshot(image,output,caption));
+         CGImageRetain(image);
+-        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{ @autoreleasepool {
++        EncodeCapture(^Object {
+             Object result = Snapshot(image,output,caption);
+             CGImageRelease(image);
+-            dispatch_async(dispatch_get_main_queue(),^{ done(result); });
+-        }});
++            return result;
++        },done);
+     }];
+ }
+ 
+ void Perceive(DMRTab *tab, NSString *name, Object args, NSString *script, Reply done) {
+-    if ([name isEqual:@"preview_capture"]) return Capture(tab,args[@"output"],nil,done);
++    if ([name isEqual:@"preview_capture"]) {
++        if (![args[@"fullPage"] boolValue]) return Capture(tab,args[@"output"],nil,args,nil,done);
++        NSString *measure = @"const root=document.scrollingElement || document.documentElement;"
++            "return [Math.max(innerWidth,root.scrollWidth),Math.max(innerHeight,root.scrollHeight),devicePixelRatio];";
++        return PageScript(tab,measure,@{},YES,^(Object result) {
++            if (result[@"error"]) return done(result);
++            Capture(tab,args[@"output"],nil,args,result[@"value"],done);
++        });
++    }
+     if ([name isEqual:@"preview_wait_for"]) {
+         double expiry = NSProcessInfo.processInfo.systemUptime + [args[@"timeoutMs"] ?: @15000 doubleValue]/1000;
+         return WaitFor(tab,args,script,expiry,done);
+@@ -86,7 +174,7 @@
+             [NSUUID.UUID.UUIDString stringByAppendingPathExtension:@"png"]];
+         BOOL marks = [args[@"marks"] boolValue];
+         if (!output && ![args[@"includeImage"] boolValue] && !marks) return done(snapshot);
+-        Capture(tab,output,marks ? snapshot[@"interactiveElements"] : nil,^(Object image) {
++        Capture(tab,output,marks ? snapshot[@"interactiveElements"] : nil,nil,nil,^(Object image) {
+             [snapshot addEntriesFromDictionary:image];
+             done(snapshot);
+         });
+--- a/web/page.blood
++++ b/web/page.blood
+@@ -6,15 +6,20 @@
+     match name {
+         "preview_open" => r#"
+             (() => {
+-              const send = (level, values) => {
++              const bridge = window.webkit.messageHandlers.tabkiteLifecycle;
++              const publish = (type, data = {}) => {
++                if (bridge) bridge.postMessage({type, data: {...data, url: location.href}});
++              };
++              const send = (level, values, log = false) => {
+                 try {
+                   const text = values.map(x => String(x).slice(0, 2048)).join(' ').slice(0, 4096);
+                   window.webkit.messageHandlers.diagnostics.postMessage({level, text});
++                  if (log && bridge) publish('console', {level, text});
+                 } catch {}
+               };
+               for (const level of ['debug','log','info','warn','error']) {
+                 const original = console[level].bind(console);
+-                console[level] = (...args) => { send(level,args); original(...args); };
++                console[level] = (...args) => { send(level,args,true); original(...args); };
+               }
+               let active = 0, changed = performance.now();
+               const begin = () => { active++; changed = performance.now(); };
+@@ -31,8 +36,30 @@
+                 catch (e) { this.removeEventListener('loadend',end); end(); throw e; }
+               };
+               Object.defineProperty(window,'__dormerIdle',{get:()=>!active && performance.now()-changed>=300});
+-              addEventListener('error', e => send('error', [e.message]));
+-              addEventListener('unhandledrejection', e => send('error', [e.reason]));
++              const pageError = (value, fallback) => {
++                if (!bridge) return;
++                try {
++                  publish('pageerror', {name: String(value?.name || 'Error').slice(0,128),
++                    message: String(value?.message ?? fallback ?? value).slice(0,4096),
++                    stack: String(value?.stack || '').slice(0,4096)});
++                } catch { publish('pageerror', {name:'Error', message:'Unserializable page exception'}); }
++              };
++              const attach = () => {
++                addEventListener('error', e => {
++                  send('error', [e.message]);
++                  if (e instanceof ErrorEvent) pageError(e.error,e.message);
++                });
++                addEventListener('unhandledrejection', e => {
++                  send('error', [e.reason]);
++                  pageError(e.reason);
++                });
++                if (bridge) {
++                  document.addEventListener('DOMContentLoaded', () => publish('domcontentloaded'), {once:true});
++                  addEventListener('load', () => publish('load'), {once:true});
++                }
++              };
++              attach();
++              if (bridge) Object.defineProperty(window,Symbol.for('tabkite.lifecycle'),{value:attach});
+             })();
+         "#,
+         "preview_wait_for" => r#"

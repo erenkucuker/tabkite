@@ -1,0 +1,160 @@
+--- a/contract/tool.blood
++++ b/contract/tool.blood
+@@ -9,6 +9,9 @@
+ 
+ priv fn kind_for(tool_name: str, key: str) -> str {
+     if tool_name == "clock_step" && key == "frames" { return "integer" }
++    if key == "tabkiteQuery" || key == "fullPage" { return "boolean" }
++    if key == "httpProxyPort" { return "integer" }
++    if key == "clip" { return "array" }
+     match key {
+         "includeImage" | "open" | "clear" | "lockOrigin" | "save" | "preferSpeed" | "offscreen" | "marks" | "show" | "blockAssets" | "popups" | "safari" | "native" | "interactiveOnly" | "includePixels" => "boolean",
+         "width" | "height" | "count" | "maxSize" | "columns" | "bitrate" | "frameCount" | "fps" | "timeoutMs" | "maxNodes" | "minHitPx" => "integer",
+@@ -38,6 +41,8 @@
+         "fps" => r#"{"type":"integer","minimum":1,"maximum":120}"#,
+         "iosurfaceIds" => r#"{"type":"array","items":{"type":"integer","minimum":1,"maximum":2147483647},"minItems":1,"maxItems":24,"uniqueItems":true}"#,
+         "count" => r#"{"type":"integer","minimum":1,"maximum":24}"#,
++        "clip" => r#"{"type":"array","items":{"type":"number","minimum":0},"minItems":4,"maxItems":4}"#,
++        "httpProxyPort" => r#"{"type":"integer","minimum":1,"maximum":65535}"#,
+         "paths" => r#"{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":256}"#,
+         "checks" => r#"{"type":"array","items":{"type":"string","enum":["overlap","clip","contrast","orphan","hit_target","cls","occluded"]},"minItems":1,"maxItems":16}"#,
+         "frames" | "seconds" => {
+@@ -68,6 +73,7 @@
+ }
+ 
+ priv fn valid_for(tool_name: str, key: str, v: std.json.Cursor) -> bool fails { std.json.Bad } {
++    if key == "httpProxyPort" { let port = v.as_u64()?; return port > 0 && port <= 65535 }
+     match kind_for(tool_name, key) {
+         "unknown" => false,
+         "boolean" => v.kind()? is .Bool,
+@@ -95,7 +101,10 @@
+             let count: u64 = 0
+             while list.next_elem()? is .Some(item) {
+                 count += 1
+-                if key == "paths" {
++                if key == "clip" {
++                    let n = item.as_f64()?
++                    if count > 4 || n < 0.0 || n > 10000000.0 || (count > 2 && n == 0.0) { return false }
++                } else if key == "paths" {
+                     if count > 256 || !valid_for(tool_name, "path", item)? { return false }
+                 } else if key == "checks" {
+                     if count > 16 { return false }
+@@ -108,11 +117,13 @@
+                     if (key == "frames" || key == "iosurfaceIds") && item.as_u64()? > 2147483647 { return false }
+                 }
+             }
++            if key == "clip" { return count == 4 }
+             count > 0
+         },
+         _ => {
+             let s = v.as_str()?
+-            s.len() <= 65536 && !s.contains("\x00")
++            // preview_evaluate is already bounded by the 1 MiB transport frame.
++            (s.len() <= 65536 || (tool_name == "preview_evaluate" && key == "expression" && s.len() <= 1048576)) && !s.contains("\x00")
+         },
+     }
+ }
+--- a/web/tools.blood
++++ b/web/tools.blood
+@@ -2,15 +2,15 @@
+ 
+ pub fn tools() -> Vec<contract.Tool> {
+     [
+-        contract.Tool { name: "preview_open", description: "Open an offscreen tab. Use about:blank to prepare before navigation. Set open for a window, root for kit://app/, profile for a persistent UUID store, lockOrigin for same-origin navigation. Default wk. Use scene for trusted local fixtures, auto for fallback telemetry. A manual clock requires Scene.", required: ["url"], optional: ["tabId", "root", "profile", "offscreen", "popups", "safari", "blockAssets", "downloadDirectory", "uploadRoot", "open", "lockOrigin", "width", "height", "timeoutMs", "backend", "clock"] },
++        contract.Tool { name: "preview_open", description: "Open an offscreen tab. Use about:blank to prepare before navigation. Set open for a window, root for kit://app/, profile for a persistent UUID store, lockOrigin for same-origin navigation. Default wk. Use scene for trusted local fixtures, auto for fallback telemetry. A manual clock requires Scene.", required: ["url"], optional: ["tabId", "root", "profile", "offscreen", "popups", "safari", "blockAssets", "downloadDirectory", "uploadRoot", "open", "lockOrigin", "width", "height", "timeoutMs", "backend", "clock", "httpProxyPort"] },
+         contract.Tool { name: "preview_status", description: "Return the tab's URL, title, loading state and viewport.", required: [], optional: ["tabId"] },
+         contract.Tool { name: "preview_close", description: "Dispose a tab and its window.", required: [], optional: ["tabId"] },
+         contract.Tool { name: "preview_resize", description: "Resize a tab in CSS pixels.", required: ["width", "height"], optional: ["tabId"] },
+         contract.Tool { name: "preview_navigate", description: "Navigate an existing tab and wait for load.", required: ["url"], optional: ["tabId", "timeoutMs"] },
+-        contract.Tool { name: "preview_evaluate", description: "Evaluate a JavaScript expression and await its JSON result.", required: ["expression"], optional: ["tabId", "timeoutMs"] },
++        contract.Tool { name: "preview_evaluate", description: "Evaluate a JavaScript expression and await its JSON result.", required: ["expression"], optional: ["tabId", "timeoutMs", "tabkiteQuery"] },
+         contract.Tool { name: "preview_act", description: "Target a CSS locator, aria-ref= ID or x/y. Type takes text and optional clear. Scroll by deltaX/deltaY. Key chords use key and modifiers. Select by value. Upload relative to uploadRoot.", required: ["action"], optional: ["tabId", "locator", "x", "y", "text", "clear", "deltaX", "deltaY", "timeoutMs", "native", "key", "modifiers", "path", "value"] },
+         contract.Tool { name: "preview_snapshot", description: "Read DOM, accessibility tree and diagnostics. includeImage adds a PNG. save writes output.", required: [], optional: ["tabId", "includeImage", "marks", "save", "output"] },
+-        contract.Tool { name: "preview_capture", description: "Take a viewport PNG, inline or to an exclusive output path.", required: [], optional: ["tabId", "output"] },
++        contract.Tool { name: "preview_capture", description: "Take a PNG, inline or to an exclusive output path.", required: [], optional: ["tabId", "output", "fullPage", "clip"] },
+         contract.Tool { name: "preview_trace", description: "Read recent console messages and resource timing entries.", required: [], optional: ["tabId", "clear"] },
+         contract.Tool { name: "preview_cookies", description: "Read cookies in the tab's data store, including HTTP-only cookies.", required: [], optional: ["tabId"] },
+         contract.Tool { name: "preview_send", description: "Dispatch a native-message event to a local kit://app page.", required: ["message"], optional: ["tabId"] },
+--- a/runtime/package.blood
++++ b/runtime/package.blood
+@@ -9,7 +9,7 @@
+             c_flags: ["-fobjc-arc", "-Wall", "-Wextra", "-Werror"]
+             ld_flags: ["-Lbuild"]
+             libs: ["z", "dormer_scene"]
+-            frameworks: ["Foundation", "AppKit", "WebKit", "AVFoundation", "VideoToolbox", "CoreMedia", "CoreVideo", "CoreGraphics", "CoreText", "IOSurface", "QuartzCore", "Metal", "OpenGL", "CoreFoundation", "ImageIO", "UniformTypeIdentifiers"]
++            frameworks: ["Foundation", "AppKit", "WebKit", "Network", "Security", "AVFoundation", "VideoToolbox", "CoreMedia", "CoreVideo", "CoreGraphics", "CoreText", "IOSurface", "QuartzCore", "Metal", "OpenGL", "CoreFoundation", "ImageIO", "UniformTypeIdentifiers"]
+         }
+     }
+ }
+--- a/runtime/native/web.m
++++ b/runtime/native/web.m
+@@ -309,6 +309,10 @@
+     Reply start = ^(Object result) {
+         if (result[@"error"]) { [tab dispose]; return done(result); }
+         NSRect rect = NSMakeRect(0,0,[args[@"width"] ?: @1024 doubleValue],[args[@"height"] ?: @768 doubleValue]);
++        // Offscreen test workers must still run timers while waiting for a DOM change.
++        if (getenv("TABKITE_EVENTS")) {
++            if (@available(macOS 14, *)) config.preferences.inactiveSchedulingPolicy = WKInactiveSchedulingPolicyNone;
++        }
+         Configure(tab,config,rect,hook);
+         if ([args[@"safari"] boolValue]) tab.web.customUserAgent = @"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
+         BOOL offscreen = [args[@"offscreen"] boolValue];
+@@ -355,6 +359,19 @@
+         [config.userContentController addContentRuleList:list];
+         compiled(@{});
+     }];
++}
++
++#include "tabkite-selectors.h"
++
++static void QueryDOM(DMRTab *tab, NSString *request, Reply done) {
++    NSData *data = [request dataUsingEncoding:NSUTF8StringEncoding];
++    id options = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
++    if (![options isKindOfClass:NSDictionary.class]) return done(Failure(@"Expected query object"));
++    // Only the built-in function executes in the private content world. Never interpolate input.
++    static NSString *body;
++    if (!body) body = [NSString stringWithFormat:@"return (\n%@\n)(options);",
++        Text(tabkite_selectors, sizeof tabkite_selectors)];
++    PageScript(tab,body,options,YES,done);
+ }
+ 
+ void WebCall(NSString *name, Object args, NSString *script, Reply done) {
+@@ -394,6 +411,7 @@
+     }
+     done = Deadline(timeout,done);
+     if ([name isEqual:@"preview_evaluate"]) {
++        if ([args[@"tabkiteQuery"] boolValue]) return QueryDOM(tab,args[@"expression"],done);
+         NSString *body = [NSString stringWithFormat:@"return await (\n%@\n);",args[@"expression"]];
+         return PageScript(tab,body,@{},NO,done);
+     }
+--- a/runtime/native/network.m
++++ b/runtime/native/network.m
+@@ -13,10 +13,18 @@
+         && origin.port.integerValue == url.port.integerValue;
+ }
+ 
++// An inline frame inherits the embedding page's origin (or a sandboxed
++// opaque origin). Never grant an exception for a popup or the main frame.
++static BOOL TestInlineFrame(NSURL *url, BOOL mainFrame) {
++    return !mainFrame && getenv("TABKITE_EVENTS") &&
++        ([url.absoluteString isEqual:@"about:srcdoc"] || [url.absoluteString isEqual:@"about:blank"]);
++}
++
+ @implementation DMRTab (Network)
+ - (void)webView:(WKWebView *)view decidePolicyForNavigationAction:(WKNavigationAction *)action
+         decisionHandler:(void (^)(WKNavigationActionPolicy))decide {
+-    BOOL safe = Permitted(action.request.URL,self.origin,self.local);
++    BOOL safe = Permitted(action.request.URL,self.origin,self.local) ||
++        (action.targetFrame && TestInlineFrame(action.request.URL, action.targetFrame.mainFrame));
+     if (safe && action.shouldPerformDownload && self.downloadDirectory) return decide(WKNavigationActionPolicyDownload);
+     if (!action.targetFrame && safe && [action.request.HTTPMethod isEqual:@"GET"]) Popup(self,action.request.URL);
+     BOOL allow = action.targetFrame && !action.shouldPerformDownload && safe;
+@@ -28,7 +36,7 @@
+     NSHTTPURLResponse *http = [r isKindOfClass:NSHTTPURLResponse.class] ? (id)r : nil;
+     Append(self.network, @{@"url":r.URL.absoluteString ?: @"", @"status":@(http.statusCode), @"type":@"navigation"});
+     BOOL attachment = [[[http valueForHTTPHeaderField:@"Content-Disposition"] lowercaseString] hasPrefix:@"attachment"];
+-    BOOL safe = Permitted(r.URL,self.origin,self.local);
++    BOOL safe = Permitted(r.URL,self.origin,self.local) || TestInlineFrame(r.URL, response.forMainFrame);
+     if (safe && self.downloadDirectory && (attachment || !response.canShowMIMEType)) return decide(WKNavigationResponsePolicyDownload);
+     BOOL allow = response.canShowMIMEType && !attachment && safe;
+     decide(allow ? WKNavigationResponsePolicyAllow : WKNavigationResponsePolicyCancel);

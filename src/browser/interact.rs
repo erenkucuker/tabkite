@@ -8,6 +8,7 @@ pub(super) const COMMANDS: &[&str] = &[
     "fill",
     "press",
     "keyboard",
+    "mouse",
     "hover",
     "focus",
     "check",
@@ -156,6 +157,28 @@ pub(super) fn run(
     }
     match (op, operands.as_slice()) {
         ("scroll", args) => scroll(d, tab, args, selector)?,
+        ("mouse", [phase, x, y, button, count, modifiers, dx, dy]) => {
+            act(
+                d,
+                tab,
+                None,
+                json!({
+                    "action":"mouse", "native":true, "key":phase, "value":button,
+                    "x":x.parse::<f64>()?, "y":y.parse::<f64>()?,
+                    "text":count.parse::<u32>()?.to_string(), "modifiers":modifiers,
+                    "deltaX":dx.parse::<f64>()?, "deltaY":dy.parse::<f64>()?
+                }),
+            )?;
+        }
+        // The private test adapter stages flat, opaque basenames. The native
+        // picker, not a pointer hit test, targets the resolved file input.
+        ("upload", [target, "files", manifest]) if std::env::var_os("TABKITE_EVENTS").is_some() => {
+            d.call(
+                tab,
+                "act",
+                json!({"action":"upload_files","locator":target,"path":manifest}),
+            )?;
+        }
         ("press", [key]) => keyboard(d, tab, "press", key)?,
         ("keyboard", [mode @ ("type" | "inserttext"), text]) => keyboard(d, tab, mode, text)?,
         ("keyboard", _) => return Err("keyboard type|inserttext TEXT".into()),

@@ -6,8 +6,8 @@ use crate::{
 use serde_json::{Value, json};
 use std::io::{self, IsTerminal, Write};
 
-pub fn serve(allow_files: bool, options: Options) -> Result<()> {
-    let mut browser = Browser::mcp(allow_files, options);
+pub fn serve(allow_files: bool, allow_proxy: bool, options: Options) -> Result<()> {
+    let mut browser = Browser::mcp(allow_files, allow_proxy, options);
     let mut input = io::stdin().lock();
     let mut out = io::stdout().lock();
     let terminal = out.is_terminal();

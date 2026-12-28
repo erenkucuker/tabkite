@@ -16,6 +16,8 @@ CARGO_TARGET_DIR="$work/target" RUSTFLAGS="--remap-path-prefix=$HOME=/build" \
 install -m 755 "$work/target/release/tabkite" "$out/"
 sh scripts/build-dormer.sh "$out"
 cp LICENSE "$out/"
+mkdir "$out/playwright"
+install -m 644 playwright/*.cjs "$out/playwright/"
 {
     echo "Third-party software in tabkite. See tabkite-dormer.LICENSE for the helper."
     echo

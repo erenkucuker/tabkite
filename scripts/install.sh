@@ -1,6 +1,6 @@
 #!/bin/sh
 # curl -fsSL https://raw.githubusercontent.com/erenkucuker/tabkite/main/scripts/install.sh | sh
-# TABKITE_VERSION=v0.2.0 picks a release. TABKITE_INSTALL_DIR defaults to ~/.local/bin.
+# TABKITE_VERSION=v0.3.0 picks a release. TABKITE_INSTALL_DIR defaults to ~/.local/bin.
 set -eu
 
 main() {
@@ -37,6 +37,11 @@ main() {
     done
     install -m 644 "$work/$name/LICENSE" "$work/$name/THIRD-PARTY-LICENSES" \
         "$work/$name/tabkite-dormer.LICENSE" "$docs/"
+
+    if [ -d "$work/$name/playwright" ]; then
+        mkdir -p "$docs/playwright"
+        install -m 644 "$work/$name/playwright/"*.cjs "$docs/playwright/"
+    fi
 
     echo "Installed $("$dir/tabkite" --version) in $dir"
     case ":$PATH:" in

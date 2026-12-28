@@ -116,6 +116,31 @@ class Environment(unittest.TestCase):
         self.cli("open", "about:blank")
         self.cli("storage", "local", "set", "theme", "opaque", fail=True)
 
+    def test_webcrypto_round_trip_uses_only_the_ephemeral_store(self):
+        # Force IndexedDB serialization across documents, not just an in-process clone.
+        db = """const request = r => new Promise((ok, fail) => {
+          r.onsuccess = () => ok(r.result); r.onerror = () => fail(r.error);
+        });
+        const open = indexedDB.open('ephemeral-test', 1);
+        open.onupgradeneeded = () => open.result.createObjectStore('keys');
+        const db = await request(open);"""
+        self.cli("eval", "(async () => {" + db + """
+          const key = await crypto.subtle.generateKey({name:'AES-GCM',length:128}, false, ['encrypt']);
+          const tx = db.transaction('keys', 'readwrite');
+          tx.objectStore('keys').put(key, 1);
+          await new Promise((ok, fail) => { tx.oncomplete = ok; tx.onabort = () => fail(tx.error); });
+          db.close();
+        })()""")
+        self.cli("reload")
+        result = self.data("eval", "(async () => {" + db + """
+          const clone = await request(db.transaction('keys').objectStore('keys').get(1));
+          db.close();
+          return [clone.type, clone.extractable, clone.algorithm.name];
+        })()""")
+        self.assertEqual(result, ["secret", False, "AES-GCM"])
+        events = self.data("events")
+        self.assertIn("webcrypto.ephemeral", [entry["type"] for entry in events])
+
     def test_cookie_scope_and_clear(self):
         self.assertEqual(self.data("cookies"), [])
         self.cli("cookies", "set", "theme", "light", "--domain", "127.0.0.1")
@@ -190,8 +215,35 @@ class Environment(unittest.TestCase):
             self.assertTrue(png.startswith(b"\x89PNG\r\n\x1a\n"))
             self.assertEqual(struct.unpack(">II", png[16:24]), (w * scale, h * scale))
             self.assertIn(b"IEND", png[-12:])
+        clip = Path(self.cli("screenshot", "--clip", "10", "5", "80", "32", "clip.png", cwd=child))
+        self.assertTrue(clip.samefile(child / "clip.png"))
+        self.assertEqual(struct.unpack(">II", clip.read_bytes()[16:24]), (80 * scale, 32 * scale))
+        self.cli("screenshot", "--clip", "0", "0", "0", "1", fail=True)
+        self.cli("open", self.url + "/size")
+        self.cli("eval", "document.body.style.minHeight = '1200px'")
+        full = Path(self.cli("screenshot", "--full-page"))
+        self.assertGreaterEqual(struct.unpack(">II", full.read_bytes()[16:24])[1], 1200 * scale)
+        self.assertEqual(json.loads(self.cli("eval", "[innerWidth,innerHeight]")), [450, 321])
         self.cli("screenshot", "--full", fail=True)
         self.cli("screenshot", "missing/child.png", fail=True)
+
+    def test_document_clip_limits_only_the_output(self):
+        self.cli("eval", """(() => {
+            document.body.style.cssText = 'display:flow-root;margin:0;width:10000px;height:20000px';
+            scrollTo(123, 456);
+        })()""")
+        scale = self.data("eval", "devicePixelRatio")
+        capture = ("screenshot", "--full-page")
+        for args in [(), ("--clip", "0", "0", "9000", "9000")]:
+            self.assertIn("64 megapixels", self.cli(*capture, *args, fail=True))
+        self.assertIn(
+            "outside document",
+            self.cli(*capture, "--clip", "0", "20001", "1", "1", fail=True),
+        )
+        # Round outward, then limit the oversized request to the document edge.
+        clip = Path(self.cli(*capture, "--clip", "9920.5", "19968.25", "10000", "10000"))
+        self.assertEqual(struct.unpack(">II", clip.read_bytes()[16:24]), (80 * scale, 32 * scale))
+        self.assertEqual(self.data("eval", "[scrollX,scrollY]"), [123, 456])
 
     def test_pushstate(self):
         target = "/spa?page=2#anchor"
